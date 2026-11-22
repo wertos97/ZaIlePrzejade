@@ -78,7 +78,7 @@ async function findRoute() {
         const cached = state.routeCache[routeKey];
         const result = cached[state.routeMode];
         if (result) {
-            updateEqualityIndicators(cached.cheap, cached.convenient);
+            renderRouteVariants(cached.cheap, cached.convenient);
             displayRoute(result);
             updateURL();
             return;
@@ -139,7 +139,7 @@ async function findRoute() {
         state.shouldFitBounds = true;
 
         // Update equality indicator
-        updateEqualityIndicators(result.cheap, result.convenient);
+        renderRouteVariants(result.cheap, result.convenient);
 
         // The requested mode timed out but the other one computed:
         // show it instead of leaving the user with nothing — switch
@@ -180,60 +180,74 @@ async function findRoute() {
     }
 }
 
-function updateEqualityIndicators(cheapResult, convenientResult) {
-    function setModeChoices(showCheap, showConvenient, same) {
-        const cheapBtn = document.getElementById('mode-cheap');
-        const convBtn = document.getElementById('mode-convenient');
-        const sameEl = document.getElementById('mode-same');
-        const mobileCheap = document.getElementById('mobile-mode-cheap');
-        const mobileConv = document.getElementById('mobile-mode-convenient');
-        const mobileSame = document.getElementById('mobile-mode-same');
-        const equalEl = document.getElementById('mode-equal');
-        const mobileEqual = document.getElementById('mobile-mode-equal');
-
-        cheapBtn.classList.toggle('hidden', !showCheap);
-        convBtn.classList.toggle('hidden', !showConvenient);
-        mobileCheap.classList.toggle('hidden', !showCheap);
-        mobileConv.classList.toggle('hidden', !showConvenient);
-        sameEl.classList.toggle('hidden', !same);
-        mobileSame.classList.toggle('hidden', !same);
-        equalEl.classList.add('hidden');
-        mobileEqual.classList.add('hidden');
-    }
-
-    const hasCheap = !!cheapResult && !cheapResult.error;
-    const hasConvenient = !!convenientResult && !convenientResult.error;
-    if (!hasCheap && !hasConvenient) {
-        setModeChoices(true, true, false);
-        return;
-    }
-    if (!hasCheap) {
-        setModeChoices(false, true, false);
-        return;
-    }
-    if (!hasConvenient) {
-        setModeChoices(true, false, false);
-        return;
-    }
-
+function renderRouteVariants(cheapResult, convenientResult) {
     const rides = (r) => (r.segments && r.segments.length)
         || ((r.transfers && r.transfers.length + 1) || 0);
-    const sameFare = cheapResult.cost_regular === convenientResult.cost_regular
-        && cheapResult.cost_reduced === convenientResult.cost_reduced;
-    const sameRides = rides(cheapResult) === rides(convenientResult);
-    const same = sameFare && sameRides;
-    setModeChoices(!same, !same, same);
+    const hasCheap = !!cheapResult && !cheapResult.error;
+    const hasConvenient = !!convenientResult && !convenientResult.error;
+    const variants = [];
+
+    const price = (r) => {
+        if (r.cost_regular == null || r.cost_reduced == null) return '—';
+        const n = (v) => v.toFixed(2).replace('.', ',');
+        return n(r.cost_regular) + ' / ' + n(r.cost_reduced) + ' zł';
+    };
+    const meta = (r) => {
+        const t = formatDuration(r.total_time) || '—';
+        const n = rides(r) - 1;
+        const tr = n <= 0 ? 'bez przesiadek'
+            : (n === 1 ? '1 przesiadka' : n + ' przesiadki');
+        return t + ' · ' + tr;
+    };
+    const add = (mode, result, label) => {
+        variants.push({mode: mode, result: result, label: label});
+    };
+
+    if (hasCheap && hasConvenient) {
+        const sameFare = cheapResult.cost_regular === convenientResult.cost_regular
+            && cheapResult.cost_reduced === convenientResult.cost_reduced;
+        const sameRides = rides(cheapResult) === rides(convenientResult);
+        if (sameFare && sameRides) {
+            const mode = state.routeMode === 'convenient' ? 'convenient' : 'cheap';
+            add(mode, mode === 'convenient' ? convenientResult : cheapResult, 'Trasa');
+        } else {
+            add('cheap', cheapResult, 'Najtańsza');
+            add('convenient', convenientResult,
+                rides(convenientResult) < rides(cheapResult)
+                    ? 'Mniej przesiadek' : 'Alternatywna');
+        }
+    } else if (hasCheap) {
+        add('cheap', cheapResult, 'Najtańsza');
+    } else if (hasConvenient) {
+        add('convenient', convenientResult, 'Wygodna');
+    }
+
+    const selected = state.routeMode;
+    const selector = document.getElementById('mode-selector');
+    const cards = document.getElementById('variant-cards');
+    const mobileCards = document.getElementById('mobile-variant-cards');
+    selector.classList.toggle('hidden', variants.length === 0);
+
+    const cardHtml = (v, mobile) => {
+        const active = v.mode === selected ? ' active' : '';
+        const cls = mobile ? 'mobile-variant-card' : 'variant-card';
+        return '<button type="button" class="' + cls + active +
+            '" data-mode="' + v.mode + '" aria-pressed="' +
+            (v.mode === selected) + '">' +
+            '<span class="variant-top"><span class="variant-name">' +
+            escapeHtml(v.label) + '</span><span class="variant-price">' +
+            escapeHtml(price(v.result)) + '</span></span>' +
+            '<span class="variant-meta">' + escapeHtml(meta(v.result)) + '</span>' +
+            '</button>';
+    };
+    cards.innerHTML = variants.map(function(v){ return cardHtml(v, false); }).join('');
+    mobileCards.innerHTML = variants.map(function(v){ return cardHtml(v, true); }).join('');
 }
 
 function resetModeChoices() {
-    document.getElementById('mode-cheap').classList.remove('hidden');
-    document.getElementById('mode-convenient').classList.remove('hidden');
-    document.getElementById('mobile-mode-cheap').classList.remove('hidden');
-    document.getElementById('mobile-mode-convenient').classList.remove('hidden');
-    document.getElementById('mode-same').classList.add('hidden');
-    document.getElementById('mobile-mode-same').classList.add('hidden');
-    document.getElementById('mode-equal').classList.add('hidden');
-    document.getElementById('mobile-mode-equal').classList.add('hidden');
+    document.getElementById('variant-cards').innerHTML = '';
+    document.getElementById('mobile-variant-cards').innerHTML = '';
+    document.getElementById('mode-selector').classList.add('hidden');
 }
 
 function displayRoute(result) {

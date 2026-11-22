@@ -625,11 +625,14 @@ function setupEventListeners() {
         clearRoute();
     });
 
-    document.querySelectorAll('.btn-mode').forEach(btn => {
-        btn.addEventListener('click', function() {
-            const mode = this.dataset.mode;
-            setRouteMode(mode);
-        });
+    // Variant cards are rendered after a route result; delegate clicks.
+    document.getElementById('variant-cards').addEventListener('click', function(e) {
+        const card = e.target.closest('.variant-card');
+        if (card) setRouteMode(card.dataset.mode);
+    });
+    document.getElementById('mobile-variant-cards').addEventListener('click', function(e) {
+        const card = e.target.closest('.mobile-variant-card');
+        if (card) setRouteMode(card.dataset.mode);
     });
 
     // Modal buttons
@@ -710,13 +713,7 @@ function setupEventListeners() {
         }
     });
 
-    // Mobile mode buttons
-    document.getElementById('mobile-mode-cheap').addEventListener('click', function() {
-        setRouteMode('cheap');
-    });
-    document.getElementById('mobile-mode-convenient').addEventListener('click', function() {
-        setRouteMode('convenient');
-    });
+    // Mobile variant cards use the same delegated handler above.
 
 }
 
@@ -740,14 +737,18 @@ function clearRoute() {
 function setRouteMode(mode, skipFind) {
     state.routeMode = mode;
     
-    // Update desktop mode buttons
-    document.querySelectorAll('.btn-mode').forEach(btn => {
-        btn.classList.toggle('btn-mode-active', btn.dataset.mode === mode);
+    // Update desktop variant cards
+    document.querySelectorAll('.variant-card').forEach(btn => {
+        const active = btn.dataset.mode === mode;
+        btn.classList.toggle('active', active);
+        btn.setAttribute('aria-pressed', active ? 'true' : 'false');
     });
 
-    // Update mobile mode buttons
-    document.querySelectorAll('.btn-mode-sm').forEach(btn => {
-        btn.classList.toggle('btn-mode-sm-active', btn.dataset.mode === mode);
+    // Update mobile variant cards
+    document.querySelectorAll('.mobile-variant-card').forEach(btn => {
+        const active = btn.dataset.mode === mode;
+        btn.classList.toggle('active', active);
+        btn.setAttribute('aria-pressed', active ? 'true' : 'false');
     });
 
     if (!skipFind && state.fromStop && state.toStop) {

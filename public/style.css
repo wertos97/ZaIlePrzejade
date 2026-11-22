@@ -306,6 +306,61 @@ body {
     font-weight: 500;
 }
 
+.variant-cards {
+    display: grid;
+    grid-template-columns: 1fr;
+    gap: 8px;
+}
+
+.variant-card {
+    min-width: 0;
+    padding: 10px 12px;
+    border: 2px solid #ddd;
+    border-radius: 8px;
+    background: #fafafa;
+    color: #333;
+    text-align: left;
+    cursor: pointer;
+    font: inherit;
+}
+
+.variant-card:hover {
+    border-color: #3498db;
+    background: #f0f8ff;
+}
+
+.variant-card.active {
+    border-color: #2874a6;
+    background: #e8f4fd;
+}
+
+.variant-card .variant-top {
+    display: flex;
+    align-items: baseline;
+    justify-content: space-between;
+    gap: 8px;
+}
+
+.variant-card .variant-name {
+    font-size: 0.82em;
+    font-weight: 700;
+    color: #1a5276;
+}
+
+.variant-card .variant-price {
+    font-size: 0.9em;
+    font-weight: 700;
+    white-space: nowrap;
+}
+
+.variant-card .variant-meta {
+    display: block;
+    margin-top: 3px;
+    font-size: 0.72em;
+    color: #666;
+    line-height: 1.35;
+}
+
 .mode-buttons {
     display: flex;
     gap: 8px;
@@ -1561,6 +1616,60 @@ body.maintenance .btn-mode-sm {
         margin-bottom: 10px;
         padding-bottom: 10px;
         border-bottom: 1px solid #e0e0e0;
+    }
+
+    .mobile-variant-cards {
+        flex: 1;
+        min-width: 0;
+        display: flex;
+        gap: 6px;
+    }
+
+    .mobile-variant-card {
+        flex: 1;
+        min-width: 0;
+        min-height: 44px;
+        padding: 6px 8px;
+        border: 2px solid #ddd;
+        border-radius: 8px;
+        background: #fafafa;
+        color: #333;
+        text-align: left;
+        cursor: pointer;
+        font: inherit;
+    }
+
+    .mobile-variant-card.active {
+        border-color: #2874a6;
+        background: #e8f4fd;
+        color: #1a5276;
+    }
+
+    .mobile-variant-card .variant-name {
+        display: block;
+        font-size: 0.72em;
+        font-weight: 700;
+        white-space: nowrap;
+        overflow: hidden;
+        text-overflow: ellipsis;
+    }
+
+    .mobile-variant-card .variant-price {
+        display: block;
+        margin-top: 1px;
+        font-size: 0.76em;
+        font-weight: 700;
+        white-space: nowrap;
+    }
+
+    .mobile-variant-card .variant-meta {
+        display: block;
+        margin-top: 1px;
+        font-size: 0.65em;
+        color: #666;
+        white-space: nowrap;
+        overflow: hidden;
+        text-overflow: ellipsis;
     }
 
     .btn {

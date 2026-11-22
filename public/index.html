@@ -105,24 +105,9 @@
                     <div class="search-results" id="to-results"></div>
                 </div>
             </div>
-            <div class="mode-selector">
+            <div class="mode-selector hidden" id="mode-selector">
                 <label>Wariant trasy:</label>
-                <div class="mode-buttons">
-                    <button class="btn-mode btn-mode-active" id="mode-cheap" data-mode="cheap">
-                        <span class="mode-icon">💸</span>
-                        <span class="mode-label">Tania trasa</span>
-                        <span class="mode-desc">Najtańszy przejazd</span>
-                    </button>
-                    <div class="mode-equal hidden" id="mode-equal">
-                        <span class="mode-equal-icon">=</span>
-                    </div>
-                    <button class="btn-mode" id="mode-convenient" data-mode="convenient">
-                        <span class="mode-icon">🛋️</span>
-                        <span class="mode-label">Wygodna trasa</span>
-                        <span class="mode-desc">Najmniej przesiadek</span>
-                    </button>
-                    <div class="mode-same hidden" id="mode-same" role="status" aria-live="polite">Ten sam koszt i liczba przejazdów</div>
-                </div>
+                <div class="variant-cards" id="variant-cards"></div>
             </div>
             <button class="btn btn-clear hidden" id="clear-btn" aria-label="Wyczyść wybraną trasę">🗑️ Wyczyść trasę</button>
             <div class="loading-indicator hidden" id="loading-indicator">
@@ -219,14 +204,7 @@
                 </svg>
             </button>
             <div class="mobile-mode-bar" id="mobile-mode-bar">
-                <button class="btn-mode-sm btn-mode-sm-active" id="mobile-mode-cheap" data-mode="cheap">
-                    💸 Tania
-                </button>
-                <span class="mode-equal-sm hidden" id="mobile-mode-equal">=</span>
-                <button class="btn-mode-sm" id="mobile-mode-convenient" data-mode="convenient">
-                    🛋️ Wygodna
-                </button>
-                <span class="mode-same-sm hidden" id="mobile-mode-same" role="status" aria-live="polite">Ten sam koszt</span>
+                <div class="mobile-variant-cards" id="mobile-variant-cards"></div>
                 <button class="btn-mode-sm-close" id="mobile-result-close">✕</button>
             </div>
         </div>

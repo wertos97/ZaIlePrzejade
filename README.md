@@ -50,7 +50,7 @@ Podstawą jest graf zbudowany z danych GTFS (`process_gtfs.py` → `processed/`)
 3. **Gwarancja najlepszej ceny w modelu kalkulatora** — 5. przejazd zawsze kosztuje co najmniej taryfę bazową, a łączna cena nie może przekroczyć limitu 24-godzinnego. Dlatego najlepsza trasa do 4 przejazdów jest **matematycznie najlepszą możliwą trasą w oficjalnym pierwszym etapie** — i właśnie ją pokazujemy. Gdy żadna trasa nie mieści się w 4 przejazdach, wybieramy trasę z **minimalną liczbą przejazdów** (przy 5+ przejazdach limit 20 zł i tak jest osiągnięty, więc to optimum obu trybów). Nie jest to gwarancja ceny w oficjalnym systemie, który może inaczej zaokrąglać odległości i ma inne zasady przesiadek.
 4. **Awaryjne wyszukiwanie** — dla bardzo trudnych par: dokładne przeszukiwanie z limitami czasu (8 s / 8 s / 10 s przy limicie żądania 30 s). Gdy limit przekroczony — błąd dla trybu, nigdy wynik „na oko”.
 
-Dwa tryby różnią się tylko tym, co liczą: **tania** minimalizuje samą taryfę, **wygodna** taryfę powiększoną o 2,00 zł za każde wsiadanie. Gdy oba warianty mają ten sam koszt i liczbę przejazdów, interfejs pokazuje jeden wynik zamiast dwóch zakładek.
+Dwa tryby różnią się tylko tym, co liczą: **tania** minimalizuje samą taryfę, **wygodna** taryfę powiększoną o 2,00 zł za każde wsiadanie. Gdy oba warianty mają ten sam koszt i liczbę przejazdów, interfejs pokazuje jedną kartę; gdy się różnią, pokazuje maksymalnie dwie karty z ceną, czasem i liczbą przesiadek.
 
 ## Cache
 
