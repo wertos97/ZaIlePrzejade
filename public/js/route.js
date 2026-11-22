@@ -181,40 +181,59 @@ async function findRoute() {
 }
 
 function updateEqualityIndicators(cheapResult, convenientResult) {
-    // If either mode is missing, hide the equality indicator
-    if (!cheapResult || !convenientResult || cheapResult.error || convenientResult.error) {
-        document.getElementById('mode-equal').classList.add('hidden');
-        document.getElementById('mobile-mode-equal').classList.add('hidden');
+    function setModeChoices(showCheap, showConvenient, same) {
+        const cheapBtn = document.getElementById('mode-cheap');
+        const convBtn = document.getElementById('mode-convenient');
+        const sameEl = document.getElementById('mode-same');
+        const mobileCheap = document.getElementById('mobile-mode-cheap');
+        const mobileConv = document.getElementById('mobile-mode-convenient');
+        const mobileSame = document.getElementById('mobile-mode-same');
+        const equalEl = document.getElementById('mode-equal');
+        const mobileEqual = document.getElementById('mobile-mode-equal');
+
+        cheapBtn.classList.toggle('hidden', !showCheap);
+        convBtn.classList.toggle('hidden', !showConvenient);
+        mobileCheap.classList.toggle('hidden', !showCheap);
+        mobileConv.classList.toggle('hidden', !showConvenient);
+        sameEl.classList.toggle('hidden', !same);
+        mobileSame.classList.toggle('hidden', !same);
+        equalEl.classList.add('hidden');
+        mobileEqual.classList.add('hidden');
+    }
+
+    const hasCheap = !!cheapResult && !cheapResult.error;
+    const hasConvenient = !!convenientResult && !convenientResult.error;
+    if (!hasCheap && !hasConvenient) {
+        setModeChoices(true, true, false);
+        return;
+    }
+    if (!hasCheap) {
+        setModeChoices(false, true, false);
+        return;
+    }
+    if (!hasConvenient) {
+        setModeChoices(true, false, false);
         return;
     }
 
-    const equal = (
-        Math.abs((cheapResult.total_billed_distance ?? cheapResult.total_distance) -
-                 (convenientResult.total_billed_distance ?? convenientResult.total_distance)) < 0.001 &&
-        (cheapResult.transfers || []).length === (convenientResult.transfers || []).length
-    );
+    const rides = (r) => (r.segments && r.segments.length)
+        || ((r.transfers && r.transfers.length + 1) || 0);
+    const sameFare = cheapResult.cost_regular === convenientResult.cost_regular
+        && cheapResult.cost_reduced === convenientResult.cost_reduced;
+    const sameRides = rides(cheapResult) === rides(convenientResult);
+    const same = sameFare && sameRides;
+    setModeChoices(!same, !same, same);
+}
 
-    const equalEl = document.getElementById('mode-equal');
-    if (equal) {
-        equalEl.style.display = 'flex';
-        equalEl.classList.remove('hidden');
-        equalEl.style.animation = 'none';
-        equalEl.offsetHeight;
-        equalEl.style.animation = '';
-    } else {
-        equalEl.classList.add('hidden');
-    }
-
-    const mobileEqualEl = document.getElementById('mobile-mode-equal');
-    if (equal) {
-        mobileEqualEl.style.display = 'flex';
-        mobileEqualEl.classList.remove('hidden');
-        mobileEqualEl.style.animation = 'none';
-        mobileEqualEl.offsetHeight;
-        mobileEqualEl.style.animation = '';
-    } else {
-        mobileEqualEl.classList.add('hidden');
-    }
+function resetModeChoices() {
+    document.getElementById('mode-cheap').classList.remove('hidden');
+    document.getElementById('mode-convenient').classList.remove('hidden');
+    document.getElementById('mobile-mode-cheap').classList.remove('hidden');
+    document.getElementById('mobile-mode-convenient').classList.remove('hidden');
+    document.getElementById('mode-same').classList.add('hidden');
+    document.getElementById('mobile-mode-same').classList.add('hidden');
+    document.getElementById('mode-equal').classList.add('hidden');
+    document.getElementById('mobile-mode-equal').classList.add('hidden');
 }
 
 function displayRoute(result) {

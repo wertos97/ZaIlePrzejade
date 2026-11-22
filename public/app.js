@@ -732,6 +732,7 @@ function clearRoute() {
     document.querySelector('.main-content').classList.remove('with-result');
     state.routeLayer.clearLayers();
     updateSelectedStops();
+    if (typeof resetModeChoices === 'function') resetModeChoices();
     updateURL();
     setTimeout(function() { state.map.invalidateSize(); }, 50);
 }
