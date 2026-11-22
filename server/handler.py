@@ -25,6 +25,8 @@ from .config import (
     APP_VERSION,
     BLOCKED_PATH_PREFIXES as _BLOCKED_PREFIXES,
     BLOCKED_PATHS as _BLOCKED_PATHS,
+    BOT_GENERIC_MARKERS,
+    BOT_LABELS,
     BOT_USER_AGENTS as _BOT_LIST,
     CSP_NONCE_BYTES,
     FAVICON_CACHE_MAX_AGE,
@@ -405,6 +407,20 @@ def _is_operator(handler):
         return admin_stats.session_ok(cookies.get('admin_session'))
     except Exception:
         return False
+
+
+def _classify_bot(user_agent):
+    """Return a short bot/crawler label, or None for a normal browser.
+
+    The raw User-Agent is not stored; only the label is written to stats.
+    """
+    ua = (user_agent or '').lower()
+    for marker, label in BOT_LABELS:
+        if marker in ua:
+            return label
+    if any(marker in ua for marker in BOT_GENERIC_MARKERS):
+        return 'Inny bot'
+    return None
 
 
 def _get_client_ip(handler):
@@ -892,7 +908,8 @@ class MPKRequestHandler(SimpleHTTPRequestHandler):
             # hides it by default with a toggle to reveal. Rate limiting
             # below still applies to everyone.
             op = 1 if _is_operator(self) else 0
-            admin_stats.record_visit(_get_client_ip(self), op=op)
+            bot = _classify_bot(self.headers.get('User-Agent', ''))
+            admin_stats.record_visit(_get_client_ip(self), op=op, bot=bot)
 
         # Serve favicon.svg
         if path == '/favicon.svg':
@@ -1192,6 +1209,7 @@ class MPKRequestHandler(SimpleHTTPRequestHandler):
                 'unique_total': len(unique_total),
                 'unique_exact': stats_meta['unique_exact'],
                 'unique_since': stats_meta['unique_since'],
+                'bots_since': stats_meta.get('bots_since'),
                 'op_included': include_op,
                 'op_hidden': stats_meta.get('op_hidden', {'requests': 0,
                                                           'visits': 0}),

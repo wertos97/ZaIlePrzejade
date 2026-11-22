@@ -279,6 +279,21 @@ class TestHandlerEndpoints(unittest.TestCase):
         self._assert_png(headers, body)
         self.assertIn('immutable', headers.get('Cache-Control', ''))
 
+    def test_classify_bot_labels(self):
+        from server.handler import _classify_bot
+        self.assertEqual(
+            _classify_bot('Mozilla/5.0 (compatible; Googlebot/2.1)'),
+            'Googlebot')
+        self.assertEqual(
+            _classify_bot('facebookexternalhit/1.1'), 'Facebook')
+        self.assertEqual(
+            _classify_bot('Mozilla/5.0 (compatible; bingbot/2.0)'),
+            'Bingbot')
+        self.assertEqual(
+            _classify_bot('SomeCustomCrawler/1.0'), 'Inny bot')
+        self.assertIsNone(
+            _classify_bot('Mozilla/5.0 (Windows NT 10.0) Chrome/131 Safari/537.36'))
+
     def test_crawler_meta_points_to_png(self):
         status, _, body = self._get(
             f'/?from={self.from_id}&to={self.to_id}&mode=cheap',

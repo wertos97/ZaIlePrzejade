@@ -54,6 +54,14 @@ PANEL_PAGE = """<!DOCTYPE html>
             margin-bottom: 8px; flex-wrap: wrap; }
   .legend i { display: inline-block; width: 10px; height: 10px;
               border-radius: 2px; margin-right: 5px; vertical-align: -1px; }
+  .legend i.line { width: 16px; height: 3px; border-radius: 1px;
+                   vertical-align: 2px; }
+  #ch-vis { position: relative; }
+  .chart-tip { position: absolute; z-index: 20; pointer-events: none;
+               max-width: 270px; background: #0d2137; color: #fff;
+               border-radius: 8px; padding: 8px 10px; font-size: .78rem;
+               line-height: 1.45; box-shadow: 0 4px 14px rgba(0,0,0,.25); }
+  .chart-tip .mut { color: #b9c7d4; font-size: .74rem; }
   #dash { display: none; }
   .cols { display: grid; grid-template-columns: 1fr 1fr; gap: 20px; }
   @media (max-width: 800px) { .cols { grid-template-columns: 1fr; } }
@@ -216,10 +224,12 @@ PANEL_PAGE = """<!DOCTYPE html>
   </div>
 
   <div class="box" id="sec-vis">
-    <h2>Unikalne IP / dzień</h2>
-    <div class="mut" style="margin:-4px 0 10px">
-      To nie liczba osób. Jeden użytkownik może mieć kilka adresów IP
-      (mobile, IPv6, CGNAT), a boty i podglądy linków też się liczą.
+    <h2>Wejścia i unikalne IP / dzień</h2>
+    <div class="legend">
+      <span><i style="background:#27ae60"></i>ludzie</span>
+      <span><i style="background:#f39c12"></i>boty / crawlery</span>
+      <span><i style="background:#99a"></i>niesklasyfikowane</span>
+      <span><i class="line" style="background:#2A5BD5"></i>unikalne IP</span>
     </div>
     <div id="ch-vis"></div>
   </div>
@@ -325,6 +335,142 @@ function barChart(el, series){
   el.setAttribute('role', 'img');
   el.setAttribute('aria-label', 'Wykres słupkowy. ' + totals);
   el.innerHTML = x;
+}
+
+function visitChart(el, days, daily){
+  // Stacked human/bot visits + unique-IP line. Unique IPs are a subset
+  // dimension, so they must not be stacked on top of visits.
+  const W = el.clientWidth || 900, H = 240, padL = 34, padB = 24, padT = 8;
+  const n = Math.max(1, days.length);
+  const rows = days.map(function(day){ return daily[day] || {}; });
+  const visits = rows.map(function(r){ return r.visits == null ? null : (r.visits || 0); });
+  const humans = rows.map(function(r, i){ return visits[i] == null ? 0 : (r.human_visits || 0); });
+  const bots = rows.map(function(r, i){ return visits[i] == null ? 0 : (r.bot_visits || 0); });
+  const unknown = rows.map(function(r, i){ return visits[i] == null ? 0 : (r.unknown_visits || 0); });
+  const uniques = rows.map(function(r){ return r.visitors == null ? null : (r.visitors || 0); });
+  const knownVisits = visits.filter(function(v){ return v != null; });
+  const knownUniques = uniques.filter(function(v){ return v != null; });
+  const max = Math.max(1, ...knownVisits, ...knownUniques);
+  const plotH = H - padT - padB;
+  const slot = (W - padL - 8) / n;
+  const bw = Math.max(3, Math.floor(slot * 0.55));
+  let x = '<svg width="100%" viewBox="0 0 '+W+' '+H+'" preserveAspectRatio="xMidYMid meet">';
+  for (let g = 0; g <= 2; g++){
+    const y = padT + plotH * g / 2;
+    const v = Math.round(max * (2 - g) / 2 * 10) / 10;
+    x += '<line x1="'+padL+'" y1="'+y+'" x2="'+W+'" y2="'+y+'" stroke="#eef1f4"/>';
+    x += '<text x="'+(padL-6)+'" y="'+(y+4)+'" font-size="10" fill="#99a" text-anchor="end">'+v+'</text>';
+  }
+  rows.forEach(function(r, i){
+    const cx = padL + i * slot + slot / 2;
+    if (visits[i] != null) {
+      const hh = (humans[i] / max) * plotH;
+      const bb = (bots[i] / max) * plotH;
+      const uu = (unknown[i] / max) * plotH;
+      const base = H - padB;
+      const title = days[i] + ': wejścia ' + visits[i] +
+        ', ludzie ' + humans[i] + ', boty ' + bots[i] +
+        ', niesklasyfikowane ' + unknown[i];
+      if (uu > 0) x += '<rect x="'+(cx-bw/2)+'" y="'+(base-uu)+'" width="'+bw+
+        '" height="'+Math.max(uu,1)+'" fill="#99a" rx="1"><title>'+esc(title)+'</title></rect>';
+      if (hh > 0) x += '<rect x="'+(cx-bw/2)+'" y="'+(base-uu-hh)+'" width="'+bw+
+        '" height="'+Math.max(hh,1)+'" fill="#27ae60" rx="1"><title>'+esc(title)+'</title></rect>';
+      if (bb > 0) x += '<rect x="'+(cx-bw/2)+'" y="'+(base-uu-hh-bb)+'" width="'+bw+
+        '" height="'+Math.max(bb,1)+'" fill="#f39c12" rx="1"><title>'+esc(title)+'</title></rect>';
+    }
+    x += '<rect class="chart-hit" data-i="'+i+'" x="'+(padL+i*slot)+'" y="'+padT+
+      '" width="'+slot+'" height="'+plotH+'" fill="transparent"></rect>';
+  });
+  let points = [];
+  rows.forEach(function(r, i){
+    if (uniques[i] == null) return;
+    const cx = padL + i * slot + slot / 2;
+    const cy = H - padB - (uniques[i] / max) * plotH;
+    points.push([cx, cy, i]);
+  });
+  if (points.length > 1) {
+    x += '<polyline fill="none" stroke="#2A5BD5" stroke-width="2" points="' +
+      points.map(function(p){ return p[0] + ',' + p[1]; }).join(' ') + '"/>';
+  }
+  points.forEach(function(p){
+    x += '<circle cx="'+p[0]+'" cy="'+p[1]+'" r="3" fill="#2A5BD5">' +
+      '<title>'+esc(days[p[2]] + ': unikalne IP ' + uniques[p[2]])+'</title></circle>';
+  });
+  const every = Math.max(1, Math.round(n / 8));
+  days.forEach(function(lab, i){
+    if (i % every === 0)
+      x += '<text x="'+(padL+i*slot+slot/2)+'" y="'+(H-6)+'" font-size="10" fill="#99a" text-anchor="middle">'+
+        esc(String(lab).slice(5))+'</text>';
+  });
+  x += '</svg>';
+  const totalVisits = knownVisits.reduce(function(a,b){ return a+b; }, 0);
+  const totalBots = bots.reduce(function(a,b){ return a+b; }, 0);
+  const totalUnknown = unknown.reduce(function(a,b){ return a+b; }, 0);
+  el.setAttribute('role', 'img');
+  el.setAttribute('aria-label',
+    'Wykres wejść: ' + totalVisits + ' wszystkich, ' + totalBots +
+    ' botów, ' + totalUnknown + ' niesklasyfikowanych, unikalne IP w zakresie.');
+  el.innerHTML = x;
+
+  const tip = document.createElement('div');
+  tip.className = 'chart-tip hidden';
+  el.appendChild(tip);
+  const tipHtml = function(day, r){
+    const parts = ['<b>'+esc(day)+'</b>'];
+    if (r.visits == null) {
+      parts.push('<span class="mut">wejścia: brak danych dla tego dnia</span>');
+    } else {
+      parts.push('wszystkie wejścia: ' + r.visits);
+      parts.push('ludzie: ' + (r.human_visits || 0) + ' · boty: ' + (r.bot_visits || 0));
+      if (r.unknown_visits) {
+        parts.push('<span class="mut">niesklasyfikowane: ' + r.unknown_visits +
+          ' (sprzed klasyfikacji)</span>');
+      }
+      const entries = Object.keys(r.bots || {}).sort(function(a,b){
+        return (r.bots[b] || 0) - (r.bots[a] || 0);
+      });
+      if (entries.length) {
+        parts.push('<span class="mut">boty: ' + esc(entries.slice(0, 8).map(function(k){
+          return k + ' ' + r.bots[k];
+        }).join(', ')) + (entries.length > 8 ? ', …' : '') + '</span>');
+      } else if (r.bots_known) {
+        parts.push('<span class="mut">boty: brak</span>');
+      }
+      if (!r.bots_known && !r.unknown_visits) {
+        parts.push('<span class="mut">boty: brak pełnych danych (klasyfikacja od ' +
+          esc(window.__botsSince || 'ostatniego wdrożenia') + ')</span>');
+      }
+    }
+    parts.push('unikalne IP: ' + (r.visitors == null ? '—' : r.visitors));
+    return parts.join('<br>');
+  };
+  const place = function(ev){
+    const box = el.getBoundingClientRect();
+    let left = ev.clientX - box.left + 12;
+    let top = ev.clientY - box.top + 12;
+    tip.classList.remove('hidden');
+    if (left + tip.offsetWidth > el.clientWidth) left = Math.max(4, left - tip.offsetWidth - 24);
+    if (top + tip.offsetHeight > el.clientHeight) top = Math.max(4, top - tip.offsetHeight - 20);
+    tip.style.left = left + 'px';
+    tip.style.top = top + 'px';
+  };
+  el.querySelectorAll('.chart-hit').forEach(function(hit){
+    const i = Number(hit.dataset.i);
+    const show = function(ev){ tip.innerHTML = tipHtml(days[i], rows[i]); place(ev); };
+    hit.addEventListener('mouseenter', show);
+    hit.addEventListener('mousemove', show);
+    hit.addEventListener('mouseleave', function(){ tip.classList.add('hidden'); });
+    hit.setAttribute('tabindex', '0');
+    hit.addEventListener('focus', function(){
+      const box = hit.getBoundingClientRect();
+      const elBox = el.getBoundingClientRect();
+      tip.innerHTML = tipHtml(days[i], rows[i]);
+      tip.classList.remove('hidden');
+      tip.style.left = Math.max(4, Math.min(box.left - elBox.left, el.clientWidth - 280)) + 'px';
+      tip.style.top = Math.max(4, box.top - elBox.top + 8) + 'px';
+    });
+    hit.addEventListener('blur', function(){ tip.classList.add('hidden'); });
+  });
 }
 
 let refreshTimer = null;
@@ -590,9 +736,9 @@ function render(s){
   opBtn.textContent = showOp ? 'Operator: pokazany' : 'Operator: ukryty';
   opBtn.classList.toggle('active', showOp);
   const days = Object.keys(s.daily);
-  barChart(document.getElementById('ch-vis'), [
-    {name:'unikalne IP', values:days.map(d=>s.daily[d].visitors||0), color:'#2A5BD5', labels:days}
-  ]);
+  window.__botsSince = s.bots_since
+    ? s.bots_since.split('-').reverse().join('.') : '';
+  visitChart(document.getElementById('ch-vis'), days, s.daily);
   barChart(document.getElementById('ch-req'), [
     {name:'ok', values:days.map(d=>s.daily[d].ok||0), color:'#27ae60', labels:days},
     {name:'timeout', values:days.map(d=>s.daily[d].timeout||0), color:'#e74c3c', labels:days},

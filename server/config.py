@@ -168,6 +168,46 @@ BOT_USER_AGENTS = [
     'mastodon', 'bluesky', 'cardyb',
 ]
 
+# Friendly labels for the panel's bot breakdown. First match wins.
+BOT_LABELS = (
+    ('facebookexternalhit', 'Facebook'),
+    ('facebot', 'Facebook'),
+    ('meta-externalagent', 'Meta'),
+    ('googlebot', 'Googlebot'),
+    ('google-inspectiontool', 'Google'),
+    ('bingbot', 'Bingbot'),
+    ('applebot', 'Applebot'),
+    ('twitterbot', 'X/Twitter'),
+    ('linkedinbot', 'LinkedIn'),
+    ('slackbot', 'Slack'),
+    ('telegrambot', 'Telegram'),
+    ('discordbot', 'Discord'),
+    ('whatsapp', 'WhatsApp'),
+    ('skypeuripreview', 'Skype'),
+    ('yandexbot', 'Yandex'),
+    ('duckduckbot', 'DuckDuckGo'),
+    ('mastodon', 'Mastodon'),
+    ('bluesky', 'Bluesky'),
+    ('cardyb', 'Bluesky'),
+    ('redditbot', 'Reddit'),
+    ('pinterestbot', 'Pinterest'),
+    ('ahrefsbot', 'Ahrefs'),
+    ('semrushbot', 'Semrush'),
+    ('dotbot', 'Moz'),
+    ('petalbot', 'PetalBot'),
+    ('bytespider', 'Bytespider'),
+    ('gptbot', 'OpenAI'),
+    ('chatgpt-user', 'OpenAI'),
+    ('claudebot', 'Anthropic'),
+    ('perplexitybot', 'Perplexity'),
+    ('commoncrawl', 'Common Crawl'),
+    ('curl/', 'curl'),
+    ('python-requests', 'Python'),
+    ('wget/', 'Wget'),
+    ('go-http-client', 'Go'),
+)
+BOT_GENERIC_MARKERS = ('bot', 'crawler', 'spider', 'preview')
+
 # ============================================================
 # Input Validation
 # ============================================================
@@ -188,4 +228,4 @@ PRICING_PATH = os.path.join(BASE_DIR, 'pricing.json')
 # ============================================================
 # Application Version
 # ============================================================
-APP_VERSION = "2.1.9"
+APP_VERSION = "2.2.0"

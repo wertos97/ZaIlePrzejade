@@ -122,6 +122,9 @@ class TestAdminPanel(unittest.TestCase):
         self.assertIn("getElementById('login-form').addEventListener", html)
         self.assertIn("getElementById('logout').addEventListener", html)
         self.assertIn('aria-live="polite"', html)
+        self.assertIn('visitChart', html)
+        self.assertIn('boty / crawlery', html)
+        self.assertNotIn('To nie liczba osób', html)
 
     def test_login_correct_then_stats(self):
         status, headers = self._login('test-pass-123')
@@ -359,6 +362,24 @@ class TestAdminPanel(unittest.TestCase):
                     (op_hash, plain_hash))
                 admin_stats._conn.commit()
 
+    def test_bot_visits_recorded(self):
+        """A classified visit lands in the daily bot split and breakdown."""
+        ip = 'test-bot-googlebot'
+        iph = admin_stats._ip_hash(ip)
+        admin_stats.record_visit(ip, bot='Googlebot')
+        try:
+            days, _, meta = admin_stats.daily_series(days=1)
+            day = max(days)
+            self.assertGreaterEqual(days[day]['visits'], 1)
+            self.assertGreaterEqual(days[day]['bot_visits'], 1)
+            self.assertGreaterEqual(days[day]['bots'].get('Googlebot', 0), 1)
+            self.assertIsNotNone(meta['bots_since'])
+        finally:
+            with admin_stats._lock:
+                admin_stats._conn.execute(
+                    "DELETE FROM events WHERE iph = ?", (iph,))
+                admin_stats._conn.commit()
+
     def test_daily_series_reveals_operator_on_rolled_day(self):
         """Rollup never stores op rows, so include_op=True must back-fill
         them from retained raw events — otherwise the panel's reveal
@@ -370,11 +391,14 @@ class TestAdminPanel(unittest.TestCase):
             conn = sqlite3.connect(os.path.join(tmp, 'stats.sqlite'))
             conn.execute(
                 'CREATE TABLE events (ts REAL, kind TEXT, outcome TEXT, '
-                'iph TEXT, extra TEXT, op INTEGER NOT NULL DEFAULT 0)')
+                'iph TEXT, extra TEXT, op INTEGER NOT NULL DEFAULT 0, '
+                'bot TEXT)')
             conn.execute(
                 'CREATE TABLE daily_rollup (day TEXT PRIMARY KEY, '
                 'requests INTEGER, ok INTEGER, timeout INTEGER, '
                 'busy INTEGER, visitors INTEGER)')
+            conn.execute(
+                'CREATE TABLE meta (k TEXT PRIMARY KEY, v TEXT NOT NULL)')
             day = '2026-01-02'
             start = int(datetime.datetime(
                 2026, 1, 2, tzinfo=admin_stats.WARSAW).timestamp())

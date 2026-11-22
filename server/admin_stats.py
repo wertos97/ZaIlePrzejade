@@ -170,7 +170,7 @@ def init(db_dir, retention_days=90):
         conn.execute('PRAGMA synchronous=NORMAL')
         conn.execute('CREATE TABLE IF NOT EXISTS events ('
                      'ts REAL NOT NULL, kind TEXT NOT NULL, '
-                     'outcome TEXT, iph TEXT, extra TEXT)')
+                     'outcome TEXT, iph TEXT, extra TEXT, bot TEXT)')
         conn.execute('CREATE INDEX IF NOT EXISTS idx_events_ts '
                      'ON events(ts)')
         # Operator traffic marker (admin's own testing): recorded like
@@ -180,6 +180,12 @@ def init(db_dir, retention_days=90):
                          'NOT NULL DEFAULT 0')
         except Exception:
             pass  # column already there (SQLite has no ADD COLUMN IF NOT EXISTS)
+        # Bot/crawler label (no raw UA). Existing rows stay NULL; bots_since
+        # tells the panel from when the split is complete.
+        try:
+            conn.execute('ALTER TABLE events ADD COLUMN bot TEXT')
+        except Exception:
+            pass
         conn.execute('CREATE TABLE IF NOT EXISTS daily_rollup ('
                      'day TEXT PRIMARY KEY, '
                      'requests INTEGER NOT NULL DEFAULT 0, '
@@ -193,6 +199,10 @@ def init(db_dir, retention_days=90):
         if row is None:
             conn.execute("INSERT INTO meta(k, v) VALUES ('salt', ?)",
                          (secrets.token_hex(16),))
+        row = conn.execute("SELECT v FROM meta WHERE k='bots_since'").fetchone()
+        if row is None:
+            conn.execute("INSERT INTO meta(k, v) VALUES ('bots_since', ?)",
+                         (str(time.time()),))
         conn.commit()
         _conn = conn
     except Exception:
@@ -291,11 +301,12 @@ def _ip_hash(ip):
         return ''
 
 
-def record_event(kind, outcome=None, ip=None, detail=None, op=0):
+def record_event(kind, outcome=None, ip=None, detail=None, op=0, bot=None):
     """Append one event row (best-effort, never raises).
 
     op=1 marks the operator's own traffic (recorded like everything
-    else, but hidden in the panel by default).
+    else, but hidden in the panel by default). bot is a short classifier
+    label for visits (never the raw User-Agent).
     """
     if _conn is None:
         return
@@ -305,16 +316,24 @@ def record_event(kind, outcome=None, ip=None, detail=None, op=0):
         with _lock:
             try:
                 _conn.execute(
-                    'INSERT INTO events(ts, kind, outcome, iph, extra, op) '
-                    'VALUES (?, ?, ?, ?, ?, ?)',
-                    (time.time(), kind, outcome, iph, detail, 1 if op else 0))
+                    'INSERT INTO events(ts, kind, outcome, iph, extra, op, bot) '
+                    'VALUES (?, ?, ?, ?, ?, ?, ?)',
+                    (time.time(), kind, outcome, iph, detail,
+                     1 if op else 0, bot))
             except Exception:
-                # Pre-migration database without the op column — fall back
+                # Pre-migration database without op/bot columns - fall back
                 # to the legacy shape rather than losing the event.
-                _conn.execute(
-                    'INSERT INTO events(ts, kind, outcome, iph, extra) '
-                    'VALUES (?, ?, ?, ?, ?)',
-                    (time.time(), kind, outcome, iph, detail))
+                try:
+                    _conn.execute(
+                        'INSERT INTO events(ts, kind, outcome, iph, extra, op) '
+                        'VALUES (?, ?, ?, ?, ?, ?)',
+                        (time.time(), kind, outcome, iph, detail,
+                         1 if op else 0))
+                except Exception:
+                    _conn.execute(
+                        'INSERT INTO events(ts, kind, outcome, iph, extra) '
+                        'VALUES (?, ?, ?, ?, ?)',
+                        (time.time(), kind, outcome, iph, detail))
             _conn.commit()
     except Exception:
         pass
@@ -335,8 +354,8 @@ def record_request(outcome, ip, detail=None, op=0):
     record_event('request', outcome=outcome, ip=ip, detail=detail, op=op)
 
 
-def record_visit(ip, op=0):
-    record_event('visit', ip=ip, op=op)
+def record_visit(ip, op=0, bot=None):
+    record_event('visit', ip=ip, op=op, bot=bot)
 
 
 def record_restart(version, reason=None):
@@ -349,6 +368,16 @@ def record_restart(version, reason=None):
 
 def _day_key(ts, tz):
     return datetime.fromtimestamp(ts, tz).strftime('%Y-%m-%d')
+
+
+def _empty_raw_day():
+    return {
+        'requests': 0, 'ok': 0, 'timeout': 0, 'busy': 0,
+        'visitors': set(),
+        'visits': 0, 'human_visits': 0, 'bot_visits': 0,
+        'unknown_visits': 0,
+        'bots': {}, 'bots_known': True,
+    }
 
 
 def daily_series(days=None, tz=ZoneInfo('Europe/Warsaw'),
@@ -380,6 +409,7 @@ def daily_series(days=None, tz=ZoneInfo('Europe/Warsaw'),
     out = {}
     unique_total = set()
     meta = {'unique_exact': True, 'unique_since': None,
+            'bots_since': None,
             'op_hidden': {'requests': 0, 'visits': 0}}
     if _conn is None:
         return out, unique_total, meta
@@ -390,14 +420,21 @@ def daily_series(days=None, tz=ZoneInfo('Europe/Warsaw'),
     from_day = _day_key(from_ts, tz)
     to_day = _day_key(to_ts, tz)
     op_filter = '' if include_op else 'AND op = 0'
+    bots_since = 0.0
     try:
         with _lock:
+            row = _conn.execute(
+                "SELECT v FROM meta WHERE k='bots_since'").fetchone()
+            try:
+                bots_since = float(row[0]) if row else 0.0
+            except (TypeError, ValueError):
+                bots_since = 0.0
             rollup_rows = _conn.execute(
                 'SELECT day, requests, ok, timeout, busy, visitors '
                 'FROM daily_rollup WHERE day >= ? AND day <= ?',
                 (from_day, to_day)).fetchall()
             raw_rows = _conn.execute(
-                'SELECT ts, kind, outcome, iph FROM events '
+                'SELECT ts, kind, outcome, iph, bot FROM events '
                 'WHERE ts >= ? AND ts <= ? ' + op_filter,
                 (from_ts, to_ts)).fetchall()
             oldest = _conn.execute(
@@ -410,7 +447,7 @@ def daily_series(days=None, tz=ZoneInfo('Europe/Warsaw'),
             op_rolled_rows = []
             if include_op:
                 op_rolled_rows = _conn.execute(
-                    'SELECT ts, kind, outcome, iph FROM events '
+                    'SELECT ts, kind, outcome, iph, bot FROM events '
                     'WHERE op = 1 AND ts >= ? AND ts <= ?',
                     (from_ts, to_ts)).fetchall()
             hid = _conn.execute(
@@ -428,16 +465,36 @@ def daily_series(days=None, tz=ZoneInfo('Europe/Warsaw'),
     rolled = set()
     for day, req, ok, timeout, busy, visitors in rollup_rows:
         out[day] = {'requests': req, 'ok': ok, 'timeout': timeout,
-                    'busy': busy, 'visitors': visitors}
+                    'busy': busy, 'visitors': visitors,
+                    'visits': None, 'human_visits': None,
+                    'bot_visits': None, 'unknown_visits': None,
+                    'bots': {}, 'bots_known': False}
         rolled.add(day)
-    for ts, kind, outcome, iph in raw_rows:
+    for ts, kind, outcome, iph, bot in raw_rows:
         if iph:
             unique_total.add(iph)
         day = _day_key(ts, tz)
+        if kind == 'visit':
+            d = out.setdefault(day, _empty_raw_day())
+            if d['visits'] is None:
+                d['visits'] = 0
+                d['human_visits'] = 0
+                d['bot_visits'] = 0
+                d['unknown_visits'] = 0
+                d['bots'] = {}
+                d['bots_known'] = True
+            d['visits'] += 1
+            if bots_since and ts < bots_since:
+                d['unknown_visits'] += 1
+                d['bots_known'] = False
+            elif bot:
+                d['bot_visits'] += 1
+                d['bots'][bot] = d['bots'].get(bot, 0) + 1
+            else:
+                d['human_visits'] += 1
         if day in rolled:
-            continue  # covered by the rollup — no double counting
-        d = out.setdefault(day, {'requests': 0, 'ok': 0, 'timeout': 0,
-                                 'busy': 0, 'visitors': set()})
+            continue  # requests/visitors covered by the rollup
+        d = out.setdefault(day, _empty_raw_day())
         if kind == 'request':
             d['requests'] += 1
             if outcome in ('timeout', 'busy', 'ok'):
@@ -447,7 +504,7 @@ def daily_series(days=None, tz=ZoneInfo('Europe/Warsaw'),
     # Operator rows on rolled days are appended from retained raw events
     # (non-rolled days already went through the loop above).
     op_day_visitors = {}
-    for ts, kind, outcome, iph in op_rolled_rows:
+    for ts, kind, outcome, iph, bot in op_rolled_rows:
         day = _day_key(ts, tz)
         if day not in rolled:
             continue
@@ -467,6 +524,8 @@ def daily_series(days=None, tz=ZoneInfo('Europe/Warsaw'),
         if isinstance(d['visitors'], set):
             d['visitors'] = len(d['visitors'])
     oldest_ts = oldest[0] if oldest else None
+    if bots_since:
+        meta['bots_since'] = _day_key(bots_since, tz)
     if oldest_ts is not None:
         meta['unique_since'] = _day_key(oldest_ts, tz)
         meta['unique_exact'] = from_ts >= oldest_ts
