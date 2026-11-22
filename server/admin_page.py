@@ -156,7 +156,7 @@ PANEL_PAGE = """<!DOCTYPE html>
     <a class="nav-pill" href="#sec-operator" data-sec="sec-operator">Operator</a>
     <a class="nav-pill" href="#sec-searches" data-sec="sec-searches">Wyszukiwania</a>
     <a class="nav-pill" href="#sec-req" data-sec="sec-req">Wykresy</a>
-    <a class="nav-pill" href="#sec-vis" data-sec="sec-vis">Użytkownicy</a>
+    <a class="nav-pill" href="#sec-vis" data-sec="sec-vis">Unikalne IP</a>
     <a class="nav-pill" href="#sec-gtfs" data-sec="sec-gtfs">Dane</a>
     <a class="nav-pill" href="#sec-sys" data-sec="sec-sys">System</a>
   </nav>
@@ -216,7 +216,11 @@ PANEL_PAGE = """<!DOCTYPE html>
   </div>
 
   <div class="box" id="sec-vis">
-    <h2>Użytkownicy (unikalne IP/dzień)</h2>
+    <h2>Unikalne IP / dzień</h2>
+    <div class="mut" style="margin:-4px 0 10px">
+      To nie liczba osób. Jeden użytkownik może mieć kilka adresów IP
+      (mobile, IPv6, CGNAT), a boty i podglądy linków też się liczą.
+    </div>
     <div id="ch-vis"></div>
   </div>
 
@@ -587,7 +591,7 @@ function render(s){
   opBtn.classList.toggle('active', showOp);
   const days = Object.keys(s.daily);
   barChart(document.getElementById('ch-vis'), [
-    {name:'użytkownicy', values:days.map(d=>s.daily[d].visitors||0), color:'#2A5BD5', labels:days}
+    {name:'unikalne IP', values:days.map(d=>s.daily[d].visitors||0), color:'#2A5BD5', labels:days}
   ]);
   barChart(document.getElementById('ch-req'), [
     {name:'ok', values:days.map(d=>s.daily[d].ok||0), color:'#27ae60', labels:days},
@@ -602,13 +606,13 @@ function render(s){
   // unique_total liczy rozróżnialne hashe z zachowanych surowych zdarzeń —
   // dla zakresów sięgających przed okno retencji (agregaty dobowe bez
   // identyfikatorów) pokazujemy, od kiedy liczenie jest dokładne.
-  const usersLabel = 'użytkownicy · ' + shortRange
+  const usersLabel = 'unikalne IP · ' + shortRange
     + ((s.unique_exact === false && s.unique_since)
         ? ' (dokł. od ' + s.unique_since.split('-').reverse().join('.') + ')' : '');
 
   document.getElementById('kpis').innerHTML = [
     {l:'wyszukiwania · ' + shortRange, v:total('requests'), c:'', sec:'sec-searches', title:rng},
-    {l:usersLabel, v:(s.unique_total||0), c:'', sec:'sec-vis', title:rng},
+    {l:usersLabel, v:(s.unique_total||0), c:'', sec:'sec-vis', title:'Unikalne adresy IP, nie liczba osób. Jeden użytkownik może mieć kilka IP; boty i podglądy linków też się liczą.'},
     {l:'timeouty', v:total('timeout'), c:total('timeout')?'red':'', sec:'sec-searches', filter:'anom'},
     {l:'odrzucone', v:total('busy'), c:total('busy')?'orange':'', sec:'sec-searches', filter:'anom'}
   ].map(k=>'<div class="card clickable" role="button" tabindex="0" data-sec="'+k.sec+'"' +
