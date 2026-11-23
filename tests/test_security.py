@@ -333,11 +333,11 @@ class TestStatsRetention(unittest.TestCase):
 
 
 class TestTimeoutCountersAgree(unittest.TestCase):
-    """A search where BOTH modes time out must increment the overlay
+    """A search where EVERY variant times out must increment the overlay
     counter (/api/status route_timeouts) AND record the panel event —
     never just one of them (that desync was reported live: 0 vs 2)."""
 
-    def test_both_modes_timeout_counts_everywhere(self):
+    def test_all_variants_timeout_counts_everywhere(self):
         import server.handler as handler_mod
         from server import data as data_mod
         groups = list(data_mod.stops_grouped.keys())
@@ -345,8 +345,12 @@ class TestTimeoutCountersAgree(unittest.TestCase):
         from_id, to_id = groups[0], groups[1]
 
         orig_runner = handler_mod.run_pathfinding_with_timeout
+        orig_json_get = handler_mod._route_json_get
+        orig_cached = handler_mod.pathfinding.get_cached_route_pair
         handler_mod.run_pathfinding_with_timeout = lambda *a, **k: (
             (None, 'Timeout: cheap'), (None, 'Timeout: convenient'))
+        handler_mod._route_json_get = lambda *_a: None
+        handler_mod.pathfinding.get_cached_route_pair = lambda *_a: None
         before = handler_mod._route_timeouts
         try:
             status, body = _request(
@@ -358,6 +362,8 @@ class TestTimeoutCountersAgree(unittest.TestCase):
             self.assertEqual(payload['route_timeouts'], before + 1)
         finally:
             handler_mod.run_pathfinding_with_timeout = orig_runner
+            handler_mod._route_json_get = orig_json_get
+            handler_mod.pathfinding.get_cached_route_pair = orig_cached
 
 
 if __name__ == '__main__':

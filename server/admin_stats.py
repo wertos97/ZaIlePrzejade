@@ -193,6 +193,12 @@ def init(db_dir, retention_days=90):
                      'timeout INTEGER NOT NULL DEFAULT 0, '
                      'busy INTEGER NOT NULL DEFAULT 0, '
                      'visitors INTEGER NOT NULL DEFAULT 0)')
+        # Aggregate demand ranking only: stop IDs and a counter. No IP,
+        # session, timestamp or per-user fields.
+        conn.execute('CREATE TABLE IF NOT EXISTS pair_counts ('
+                     'from_id TEXT NOT NULL, to_id TEXT NOT NULL, '
+                     'count INTEGER NOT NULL DEFAULT 0, '
+                     'PRIMARY KEY (from_id, to_id))')
         conn.execute('CREATE TABLE IF NOT EXISTS meta '
                      "(k TEXT PRIMARY KEY, v TEXT NOT NULL)")
         row = conn.execute("SELECT v FROM meta WHERE k='salt'").fetchone()
@@ -339,6 +345,22 @@ def record_event(kind, outcome=None, ip=None, detail=None, op=0, bot=None):
         pass
 
 
+def _bump_pair_counts(from_id, to_id):
+    """Increment the aggregate demand counter; never raises.
+    No user/session/IP data is stored here."""
+    if _conn is None:
+        return
+    try:
+        with _lock:
+            _conn.execute(
+                'INSERT INTO pair_counts(from_id, to_id, count) VALUES (?, ?, 1) '
+                'ON CONFLICT(from_id, to_id) DO UPDATE SET count = count + 1',
+                (str(from_id), str(to_id)))
+            _conn.commit()
+    except Exception:
+        pass
+
+
 def record_request(outcome, ip, detail=None, op=0):
     """Append a route-search event.
 
@@ -346,12 +368,20 @@ def record_request(outcome, ip, detail=None, op=0):
     group IDs, duration_ms and per-mode {dist, reg, red}. Stored as JSON
     in extra; same 90-day retention as everything else.
     """
+    pair = None
+    if isinstance(detail, dict):
+        f = detail.get('from')
+        t = detail.get('to')
+        if f and t:
+            pair = (f, t)
     if detail is not None:
         try:
             detail = json.dumps(detail, ensure_ascii=False)
         except (TypeError, ValueError):
             detail = None
     record_event('request', outcome=outcome, ip=ip, detail=detail, op=op)
+    if outcome == 'ok' and not op and pair:
+        _bump_pair_counts(*pair)
 
 
 def record_visit(ip, op=0, bot=None):
@@ -581,6 +611,47 @@ def recent_searches(limit=100, from_ts=None, to_ts=None,
         out.append({'ts': ts, 'outcome': outcome, 'detail': detail,
                     'op': bool(op)})
     return out
+
+
+def top_pairs(limit=20):
+    """Aggregate route-pair demand, newest counts only; no user fields."""
+    if _conn is None:
+        return []
+    try:
+        limit = max(1, min(int(limit), 100))
+    except (TypeError, ValueError):
+        limit = 20
+    try:
+        with _lock:
+            rows = _conn.execute(
+                'SELECT from_id, to_id, count FROM pair_counts '
+                'ORDER BY count DESC, from_id, to_id LIMIT ?',
+                (limit,)).fetchall()
+        return [{'from': f, 'to': t, 'count': c} for f, t, c in rows]
+    except Exception:
+        return []
+
+
+def top_stops(limit=20):
+    """Aggregate stop demand derived from pair_counts; no user fields."""
+    if _conn is None:
+        return []
+    try:
+        limit = max(1, min(int(limit), 100))
+    except (TypeError, ValueError):
+        limit = 20
+    try:
+        with _lock:
+            rows = _conn.execute(
+                'SELECT id, SUM(c) AS total FROM ('
+                ' SELECT from_id AS id, count AS c FROM pair_counts'
+                ' UNION ALL'
+                ' SELECT to_id AS id, count AS c FROM pair_counts'
+                ') GROUP BY id ORDER BY total DESC, id LIMIT ?',
+                (limit,)).fetchall()
+        return [{'id': k, 'count': int(v)} for k, v in rows]
+    except Exception:
+        return []
 
 
 def parse_warsaw_range(from_str, to_str):

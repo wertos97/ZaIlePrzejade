@@ -130,7 +130,7 @@ const state = {
     searchTimeout: null,
     routeMode: 'cheap',
     hasRoute: false,
-    routeCache: {}, // key: "fromId_toId", value: { convenient, cheap }
+    routeCache: {}, // key: "fromId_toId", value: { convenient, cheap, short }
     currentRouteKey: null,
     shouldFitBounds: true,
     maintenance: { active: false, progress: 0, phase: '' },
@@ -183,7 +183,7 @@ function restoreFromURL() {
             state.toStop = toGroup;
             document.getElementById('from-search').value = fromGroup.name;
             document.getElementById('to-search').value = toGroup.name;
-            if (mode === 'convenient' || mode === 'cheap') {
+            if (mode === 'convenient' || mode === 'cheap' || mode === 'short') {
                 setRouteMode(mode, true);
             } else {
                 setRouteMode('cheap', true);
@@ -739,14 +739,16 @@ function setRouteMode(mode, skipFind) {
     
     // Update desktop variant cards
     document.querySelectorAll('.variant-card').forEach(btn => {
-        const active = btn.dataset.mode === mode;
+        const modes = (btn.dataset.modes || btn.dataset.mode || '').split(/\s+/);
+        const active = modes.indexOf(mode) >= 0;
         btn.classList.toggle('active', active);
         btn.setAttribute('aria-pressed', active ? 'true' : 'false');
     });
 
     // Update mobile variant cards
     document.querySelectorAll('.mobile-variant-card').forEach(btn => {
-        const active = btn.dataset.mode === mode;
+        const modes = (btn.dataset.modes || btn.dataset.mode || '').split(/\s+/);
+        const active = modes.indexOf(mode) >= 0;
         btn.classList.toggle('active', active);
         btn.setAttribute('aria-pressed', active ? 'true' : 'false');
     });

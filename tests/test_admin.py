@@ -454,6 +454,40 @@ class TestAdminPanel(unittest.TestCase):
                     (admin_stats._ip_hash('test-search-ip'),))
                 admin_stats._conn.commit()
 
+    def test_aggregate_pair_ranking_has_no_user_fields(self):
+        """Ranking keeps only from/to/count; no IP, time or session."""
+        detail = {'from': 'test-rank-from', 'to': 'test-rank-to', 'ms': 1}
+        admin_stats.record_request('ok', 'test-rank-ip', detail)
+        admin_stats.record_request(
+            'ok', 'test-rank-ip',
+            {'from': 'test-rank-op-from', 'to': 'test-rank-op-to', 'ms': 1},
+            op=1)
+        try:
+            with admin_stats._lock:
+                cols = [row[1] for row in admin_stats._conn.execute(
+                    'PRAGMA table_info(pair_counts)')]
+            self.assertEqual(cols, ['from_id', 'to_id', 'count'])
+            pairs = admin_stats.top_pairs(limit=100)
+            mine = [p for p in pairs if p['from'] == 'test-rank-from'
+                    and p['to'] == 'test-rank-to']
+            self.assertTrue(mine, 'pair counter not written')
+            self.assertEqual(set(mine[0]), {'from', 'to', 'count'})
+            self.assertGreaterEqual(mine[0]['count'], 1)
+            self.assertFalse([p for p in pairs
+                              if p['from'] == 'test-rank-op-from'])
+            stops = admin_stats.top_stops(limit=100)
+            self.assertTrue(any(s['id'] == 'test-rank-from' for s in stops))
+            self.assertEqual(set(stops[0]), {'id', 'count'})
+        finally:
+            with admin_stats._lock:
+                admin_stats._conn.execute(
+                    "DELETE FROM events WHERE iph=?",
+                    (admin_stats._ip_hash('test-rank-ip'),))
+                admin_stats._conn.execute(
+                    "DELETE FROM pair_counts WHERE from_id IN "
+                    "('test-rank-from', 'test-rank-op-from')")
+                admin_stats._conn.commit()
+
     def test_stats_includes_searches_with_names(self):
         # Para ten sam przystanek: natychmiastowy wynik bez ciężkiego
         # liczenia (chodzi o łańcuch zapis → odczyt → nazwy, nie o trasy).
@@ -464,6 +498,8 @@ class TestAdminPanel(unittest.TestCase):
         self.assertEqual(status, 200)
         data = json.loads(body)
         self.assertIn('searches', data)
+        self.assertIn('top_pairs', data)
+        self.assertIn('top_stops', data)
         self.assertIn('op_included', data)
         self.assertFalse(data['op_included'])
         self.assertIn('op_hidden', data)

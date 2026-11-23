@@ -16,10 +16,11 @@
 
 Kalkulator **planowanej, opcjonalnej taryfy odległościowej** w Krakowie (2027). Taryfa ma działać **obok** obecnych biletów czasowych, jednorazowych i okresowych — pasażer sam wybiera sposób rozliczenia. Start jest **planowany na 4 stycznia 2027 r.**, ale przetarg na system nie jest formalnie zakończony (odwołanie do KIO), więc termin może się przesunąć.
 
-Aplikacja pokazuje połączenia pomiędzy dwoma wybranymi przystankami w **dwóch wariantach**:
+Aplikacja pokazuje połączenia pomiędzy dwoma wybranymi przystankami w **trzech wariantach**:
 
-- **Trasa tania** — najtańszy wariant w modelu kalkulatora. W pierwszym etapie systemu każdy przejazd pojazdem to osobny bilet liczony od zera — to potwierdzona zasada na pierwsze miesiące. Trasa tania nie zawsze jest najkrótsza.
-- **Trasa wygodna** — mniej przesiadek przy rozsądnej cenie.
+- **Trasa tania**: najtańszy wariant w modelu kalkulatora. W pierwszym etapie systemu każdy przejazd pojazdem to osobny bilet liczony od zera, to potwierdzona zasada na pierwsze miesiące. Trasa tania nie zawsze jest najkrótsza.
+- **Trasa wygodna**: mniej przesiadek przy rozsądnej cenie.
+- **Trasa najkrótsza**: wariant z wyszukiwania odległościowego. Pokazujemy go osobno, gdy różni się od trasy taniej i wygodnej, nawet jeśli jest droższy.
 
 ## Status taryfy i źródła
 
@@ -50,7 +51,7 @@ Podstawą jest graf zbudowany z danych GTFS (`process_gtfs.py` → `processed/`)
 3. **Gwarancja najlepszej ceny w modelu kalkulatora** — 5. przejazd zawsze kosztuje co najmniej taryfę bazową, a łączna cena nie może przekroczyć limitu 24-godzinnego. Dlatego najlepsza trasa do 4 przejazdów jest **matematycznie najlepszą możliwą trasą w oficjalnym pierwszym etapie** — i właśnie ją pokazujemy. Gdy żadna trasa nie mieści się w 4 przejazdach, wybieramy trasę z **minimalną liczbą przejazdów** (przy 5+ przejazdach limit 20 zł i tak jest osiągnięty, więc to optimum obu trybów). Nie jest to gwarancja ceny w oficjalnym systemie, który może inaczej zaokrąglać odległości i ma inne zasady przesiadek.
 4. **Awaryjne wyszukiwanie** — dla bardzo trudnych par: dokładne przeszukiwanie z limitami czasu (8 s / 8 s / 10 s przy limicie żądania 30 s). Gdy limit przekroczony — błąd dla trybu, nigdy wynik „na oko”.
 
-Dwa tryby różnią się tylko tym, co liczą: **tania** minimalizuje samą taryfę, **wygodna** taryfę powiększoną o 2,00 zł za każde wsiadanie. Gdy oba warianty mają ten sam koszt i liczbę przejazdów, interfejs pokazuje jedną kartę; gdy się różnią, pokazuje maksymalnie dwie karty z ceną, czasem i liczbą przesiadek.
+Trzy warianty różnią się tym, co liczą: **tania** minimalizuje samą taryfę, **wygodna** taryfę powiększoną o 2,00 zł za każde wsiadanie, a **najkrótsza** pochodzi z wyszukiwania odległościowego. Gdy wszystkie trzy opisują tę samą trasę, interfejs pokazuje jedną kartę z trzema oznaczeniami; gdy się różnią, pokazuje do trzech kart z ceną, czasem i liczbą przesiadek.
 
 ## Cache
 
@@ -75,7 +76,7 @@ Oficjalne przedziały są liczone **w linii prostej A→B** — kalkulator używ
 
 Bez kont, bez reklam, bez Google Analytics i bez profili użytkowników. Strona jest dostarczana przez **Cloudflare** (CDN/ochrona; tunel do serwera) — Cloudflare widzi techniczne dane połączenia i przetwarza je zgodnie z własną polityką. Kafelki mapy serwujemy sami (proxy), więc CARTO nie widzi odwiedzających. Statystyki używają solonego skrótu IP (bez surowego IP), surowe zdarzenia są usuwane po 90 dniach, a dzienne rollupy nie mają identyfikatorów. Pełne szczegóły w aplikacji pod przyciskiem „🔒 Prywatność" (`public/privacy.md`).
 
-Aplikacja ma też panel operatora ze statystykami: logowanie hasłem, KPI, wykres wejść z podziałem na ludzi, boty/crawlery i dane niesklasyfikowane, linię unikalnych IP, podpowiedzi z nazwami botów, filtr anomalii, status GTFS i stan serwera na żywo. Panel jest responsywny, obsługuje klawiaturę i działa bez zewnętrznych zależności. Własny ruch operatora jest oznaczany (`op=1`) i domyślnie ukrywany; opcjonalne ciasteczko `operator=1` ustawia tylko operator na własnym urządzeniu.
+Aplikacja ma też panel operatora ze statystykami: logowanie hasłem, KPI, wykres wejść z podziałem na ludzi, boty/crawlery i dane niesklasyfikowane, linię unikalnych IP, podpowiedzi z nazwami botów, filtr anomalii, status GTFS i stan serwera na żywo. Panel pokazuje też zbiorczy ranking najczęstszych par i przystanków; licznik nie zawiera adresów IP, sesji ani identyfikatorów urządzeń i nie obejmuje ruchu operatora. Panel jest responsywny, obsługuje klawiaturę i działa bez zewnętrznych zależności. Własny ruch operatora jest oznaczany (`op=1`) i domyślnie ukrywany; opcjonalne ciasteczko `operator=1` ustawia tylko operator na własnym urządzeniu.
 
 ## Uruchomienie
 
@@ -96,7 +97,7 @@ Dane GTFS przetwarza `process_gtfs.py` (surowe pliki zip w `data/` → `processe
 
 | Endpoint | Opis |
 |----------|------|
-| `GET /api/find-route?from=<id>&to=<id>` | `{convenient, cheap}` — obie trasy |
+| `GET /api/find-route?from=<id>&to=<id>` | `{convenient, cheap, short}` - trzy warianty trasy |
 | `GET /api/stops` · `/api/stops/search?q=` · `/api/stop?id=` · `/api/stop-platforms?name=` | Przystanki, wyszukiwanie, perony |
 | `GET /api/pricing` · `/api/data-info` · `/api/cost?distance=<km>` | Cennik, wersja GTFS, koszt dla dystansu |
 | `GET /api/og-image?from=<id>&to=<id>&mode=` | Karta OG (PNG, fallback SVG) |
@@ -106,7 +107,7 @@ Dane GTFS przetwarza `process_gtfs.py` (surowe pliki zip w `data/` → `processe
 ## Testy
 
 ```bash
-python3 -m unittest discover -s tests     # 155 testów
+python3 -m unittest discover -s tests     # 157 testów
 ```
 
 W tym `TestExactSearchExactness` — na małym grafie testowym algorytm jest porównywany z metodą, która sprawdza wszystkie możliwe trasy. Wyniki muszą się zgadzać. Testy admina wymagają `init_pathfinding`; część testów pomija się, gdy brak danych GTFS.

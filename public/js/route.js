@@ -78,7 +78,7 @@ async function findRoute() {
         const cached = state.routeCache[routeKey];
         const result = cached[state.routeMode];
         if (result) {
-            renderRouteVariants(cached.cheap, cached.convenient);
+            renderRouteVariants(cached.cheap, cached.convenient, cached.short);
             displayRoute(result);
             updateURL();
             return;
@@ -129,32 +129,34 @@ async function findRoute() {
             return;
         }
 
-        // Cache both modes from the response
+        // Cache all available variants from the response
         state.routeCache[routeKey] = {
             convenient: result.convenient,
             cheap: result.cheap,
+            short: result.short,
         };
 
         // This is a new route - fit bounds on next draw
         state.shouldFitBounds = true;
 
-        // Update equality indicator
-        renderRouteVariants(result.cheap, result.convenient);
+        // Update route variant cards
+        renderRouteVariants(result.cheap, result.convenient, result.short);
 
-        // The requested mode timed out but the other one computed:
+        // The requested mode timed out but another one computed:
         // show it instead of leaving the user with nothing — switch
         // to that mode (cached, no refetch) and say why. Only a fully
-        // failed search (both modes null) ends with a timeout toast.
+        // failed search (all modes null) ends with a timeout toast.
         const route = result[state.routeMode];
         if (!route) {
-            const otherMode =
-                state.routeMode === 'cheap' ? 'convenient' : 'cheap';
-            if (result[otherMode]) {
-                const names = { cheap: 'Tania', convenient: 'Wygodna' };
-                showToast('Tryb "' + names[state.routeMode] + '" przekroczył '
-                    + 'czas wyszukiwania (30 s), pokazuję trasę "'
-                    + names[otherMode] + '".', 6000, 'warning');
-                setRouteMode(otherMode);
+            const fallback = ['cheap', 'convenient', 'short'].find(function(m) {
+                return !!result[m];
+            });
+            if (fallback) {
+                const names = { cheap: 'tania', convenient: 'wygodna', short: 'najkrótsza' };
+                showToast('Wariant "' + (names[state.routeMode] || state.routeMode)
+                    + '" przekroczył czas wyszukiwania (30 s), pokazuję trasę "'
+                    + names[fallback] + '".', 6000, 'warning');
+                setRouteMode(fallback);
                 return;
             }
             showToast('Przekroczono czas wyszukiwania trasy (30 s). '
@@ -180,11 +182,30 @@ async function findRoute() {
     }
 }
 
-function renderRouteVariants(cheapResult, convenientResult) {
+function renderRouteVariants(cheapResult, convenientResult, shortResult) {
     const rides = (r) => (r.segments && r.segments.length)
         || ((r.transfers && r.transfers.length + 1) || 0);
+    // Exact path identity: route, boarding stop and alighting stop per
+    // segment plus every transfer stop. Route IDs alone would merge two
+    // directions of the same line.
+    const signature = (r) => {
+        if (!r) return null;
+        return JSON.stringify({
+            segments: (r.segments || []).map(function(s){
+                return [
+                    s.route_id,
+                    s.stops && s.stops.length ? s.stops[0] : null,
+                    s.end_stop,
+                ];
+            }),
+            transfers: (r.transfers || []).map(function(t){
+                return [t.stop_id, t.from_route, t.to_route];
+            }),
+        });
+    };
     const hasCheap = !!cheapResult && !cheapResult.error;
     const hasConvenient = !!convenientResult && !convenientResult.error;
+    const hasShort = !!shortResult && !shortResult.error;
     const variants = [];
 
     const price = (r) => {
@@ -199,27 +220,47 @@ function renderRouteVariants(cheapResult, convenientResult) {
             : (n === 1 ? '1 przesiadka' : n + ' przesiadki');
         return t + ' · ' + tr;
     };
-    const add = (mode, result, label) => {
-        variants.push({mode: mode, result: result, label: label});
+    const add = (mode, result, label, modes) => {
+        variants.push({
+            mode: mode,
+            modes: modes || [mode],
+            result: result,
+            label: label,
+            badges: [],
+        });
     };
 
-    if (hasCheap && hasConvenient) {
-        const sameFare = cheapResult.cost_regular === convenientResult.cost_regular
-            && cheapResult.cost_reduced === convenientResult.cost_reduced;
-        const sameRides = rides(cheapResult) === rides(convenientResult);
-        if (sameFare && sameRides) {
-            const mode = state.routeMode === 'convenient' ? 'convenient' : 'cheap';
-            add(mode, mode === 'convenient' ? convenientResult : cheapResult, 'Trasa');
+    if (hasCheap) {
+        add('cheap', cheapResult, 'Najtańsza');
+    }
+    if (hasConvenient) {
+        if (!hasCheap) {
+            add('convenient', convenientResult, 'Wygodna');
+        } else if (signature(convenientResult) === signature(cheapResult)) {
+            variants[0].modes.push('convenient');
+            variants[0].badges.push('Najwygodniejsza');
         } else {
-            add('cheap', cheapResult, 'Najtańsza');
             add('convenient', convenientResult,
                 rides(convenientResult) < rides(cheapResult)
                     ? 'Mniej przesiadek' : 'Alternatywna');
         }
-    } else if (hasCheap) {
-        add('cheap', cheapResult, 'Najtańsza');
-    } else if (hasConvenient) {
-        add('convenient', convenientResult, 'Wygodna');
+    }
+    if (hasShort) {
+        const sig = signature(shortResult);
+        const existing = variants.find(function(v){ return signature(v.result) === sig; });
+        if (existing) {
+            existing.modes.push('short');
+            existing.badges.push('Najkrótsza');
+        } else {
+            add('short', shortResult, 'Najkrótsza');
+        }
+    }
+
+    // A single card may claim all three only when all three results exist
+    // and describe exactly the same path.
+    if (variants.length === 1 && hasCheap && hasConvenient && hasShort) {
+        variants[0].label = 'Trasa';
+        variants[0].badges = ['Najtańsza', 'Najkrótsza', 'Najwygodniejsza'];
     }
 
     const selected = state.routeMode;
@@ -229,15 +270,21 @@ function renderRouteVariants(cheapResult, convenientResult) {
     selector.classList.toggle('hidden', variants.length === 0);
 
     const cardHtml = (v, mobile) => {
-        const active = v.mode === selected ? ' active' : '';
+        const active = v.modes.indexOf(selected) >= 0 ? ' active' : '';
         const cls = mobile ? 'mobile-variant-card' : 'variant-card';
+        const badges = v.badges.length
+            ? '<span class="variant-badges">' + v.badges.map(function(b){
+                return '<span class="variant-badge">' + escapeHtml(b) + '</span>';
+            }).join('') + '</span>'
+            : '';
         return '<button type="button" class="' + cls + active +
-            '" data-mode="' + v.mode + '" aria-pressed="' +
-            (v.mode === selected) + '">' +
+            '" data-mode="' + v.mode + '" data-modes="' + v.modes.join(' ') +
+            '" aria-pressed="' + (v.modes.indexOf(selected) >= 0) + '">' +
             '<span class="variant-top"><span class="variant-name">' +
             escapeHtml(v.label) + '</span><span class="variant-price">' +
             escapeHtml(price(v.result)) + '</span></span>' +
             '<span class="variant-meta">' + escapeHtml(meta(v.result)) + '</span>' +
+            badges +
             '</button>';
     };
     cards.innerHTML = variants.map(function(v){ return cardHtml(v, false); }).join('');

@@ -5,8 +5,9 @@ stop groups (platforms sharing a name/location). Results are cached
 with bounded memory usage.
 
 Key differences from the original server.py implementation:
-  - find_route_between_groups returns BOTH short and convenient results
-    in a single pass through platform pairs (dual-mode).
+  - find_route_between_groups returns the two fare-optimised routes
+    (cheap and convenient) from a single pass through platform pairs;
+    the distance-based short route is exposed separately for the UI.
   - A* has a 30-second timeout (time check + max iterations).
 """
 
@@ -1718,7 +1719,7 @@ def _extract_shape_segment(route_id, stops):
 
 
 # ============================================================
-# Group-to-group route finding (dual-mode)
+# Group-to-group route finding (exact variants)
 # ============================================================
 
 _route_cache: dict = {}
@@ -1748,8 +1749,8 @@ _CACHE_DIR = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file
 # become unreadable under a new name and stale entries never leak back in
 # (e.g. v4: exact-only search — convenient is the exact fare+penalty
 #  optimum, no greedy/heuristic results, no fallbacks;
-#  v5: cache stores the two user-facing routes only (no internal short),
-#  strips derivable stop_positions, and moves persistence to sqlite;
+#  v5: cache stores the two fare-optimised routes only (short is derived
+#  separately), strips derivable stop_positions, and moves persistence to sqlite;
 #  v6: results carry Interpretation B fares (cost_b_regular/reduced);
 #  v7: official straight-line tariff distance/pricing, billed_distance
 #  fields, corrected 4-ride enumeration;
@@ -1859,7 +1860,7 @@ def _cleanup_stale_cache_files():
 def find_route_between_groups(from_group_id, to_group_id, mode='both'):
     """Find the routes between two stop groups.
 
-    Computes two user-facing results, each EXACT (no heuristic, no
+    Computes two fare-optimised results, each EXACT (no heuristic, no
     fallbacks — a mode whose exact search cannot finish in its budget is
     returned as an error):
 
@@ -1869,8 +1870,8 @@ def find_route_between_groups(from_group_id, to_group_id, mode='both'):
       ticket priced from zero on its OFFICIAL straight-line distance)
 
     The distance-based ``'short'`` search also runs internally (exact) to
-    provide upper bounds that speed up the exact fare searches; it is not a
-    user-facing mode.
+    provide upper bounds that speed up the fare searches; the UI reads it
+    through get_short_route as the third variant.
 
     Returns a pair ``(convenient_pair, cheap_pair)``; each is a
     ``(result_dict, error_string)`` pair.
@@ -1922,11 +1923,11 @@ def find_route_between_groups(from_group_id, to_group_id, mode='both'):
 
 
 # ============================================================
-# Group-to-group computation (dual-mode, exact)
+# Group-to-group computation (exact fare variants)
 # ============================================================
 
 def _compute_route_internal(cache_key, from_group_id, to_group_id):
-    """Compute the dual-mode result for a group pair (no cache/dedup).
+    """Compute the fare-optimised result for a group pair (no cache/dedup).
 
     Every user-facing mode is an EXACT result of its own proven-optimal
     search, or an error when that search could not finish within its budget:
@@ -1935,9 +1936,9 @@ def _compute_route_internal(cache_key, from_group_id, to_group_id):
         per boarding" (few rides, no overpriced detours),
       * cheap      — exact minimum fare.
 
-    There are NO fallbacks: a timed-out mode is returned as (None, error).
-    The distance-based short search runs only to provide upper bounds that
-    speed up the exact fare searches (it is not user-facing).
+    There are NO fallbacks: a timed-out fare mode is returned as (None, error).
+    The distance-based short search runs to provide upper bounds and is
+    exposed separately by get_short_route for the third UI variant.
     """
     from_group = stops_grouped.get(from_group_id)
     to_group = stops_grouped.get(to_group_id)
@@ -2051,8 +2052,8 @@ def _compute_route_internal(cache_key, from_group_id, to_group_id):
         # timeout) would poison the cache until eviction.
         return ((None, err_msg), (None, err_msg))
 
-    # Build the dual-mode return. The internal short route is not part of
-    # the result — only the two user-facing modes are served.
+    # Build the fare pair return. The internal short route is not part of
+    # this payload; the HTTP layer adds it separately when serving the UI.
     convenient_pair = ((best_convenient, None) if best_convenient
                        else (None, convenient_error or last_error))
     cheap_pair = ((best_cheap, None) if best_cheap
@@ -2068,7 +2069,7 @@ def _compute_route_internal(cache_key, from_group_id, to_group_id):
         return pair
 
     # Write-through to the sqlite disk tier + keep in the memory hot set.
-    # The stored payload is slimmed (no internal short route, no derivable
+    # The stored payload is slimmed (no short route, no derivable
     # stop_positions) — hydrate_slice rebuilds it on read.
     payload = _pair_payload(pair)
     _db_put(_cache_db_key(from_group_id, to_group_id),
@@ -2123,9 +2124,9 @@ def _hydrate_slice(pair, mode):
 
 
 def _pair_payload(pair):
-    """Slim the pair for caching: the internal short route is not stored
-    (the API never serves it) and stop_positions are dropped (rehydrated
-    from stops_by_id on read). Cuts entry size by ~45%."""
+    """Slim the pair for caching: the short route is not stored here (it is
+    derived on demand) and stop_positions are dropped (rehydrated from
+    stops_by_id on read). Cuts entry size by ~45%."""
     def slim(pair_one):
         result, err = pair_one
         if result is None:
@@ -2274,7 +2275,7 @@ def get_cached_route_result(from_group_id, to_group_id, mode):
 
 
 def get_cached_route_pair(from_group_id, to_group_id):
-    """Return the dual-mode cached pair without computing, or None.
+    """Return the cached fare pair without computing, or None.
 
     The HTTP layer uses this to answer warm requests without submitting a
     no-op job to the single pathfinding worker. A busy cold search must not
@@ -2284,5 +2285,25 @@ def get_cached_route_pair(from_group_id, to_group_id):
     pair, _from_db = _read_cached_pair(
         cache_key, 'both', from_group_id, to_group_id)
     return pair
+
+
+def get_short_route(from_group_id, to_group_id):
+    """Return the exact distance-based route for a group pair.
+
+    The search minimises distance plus a 0.3 km penalty per route change,
+    which keeps the variant readable instead of chaining cheap platform
+    hops. The route is only a UI variant; it is not part of the fare cache.
+    The underlying A* result is shared with the cold route search, so asking
+    for it right after find_route_between_groups is normally a cache hit.
+    """
+    from_group = stops_grouped.get(from_group_id)
+    to_group = stops_grouped.get(to_group_id)
+    if not from_group or not to_group:
+        return None, "Przystanek nie został znaleziony"
+    from_ids = [p['id'] for p in from_group['platforms'][:_MAX_PLATFORMS_TO_TRY]]
+    to_ids = [p['id'] for p in to_group['platforms'][:_MAX_PLATFORMS_TO_TRY]]
+    if not from_ids or not to_ids:
+        return None, "Brak peronów dla przystanku"
+    return find_shortest_path_multi(from_ids, to_ids)
 
 

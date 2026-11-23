@@ -309,16 +309,22 @@ class TestHandlerEndpoints(unittest.TestCase):
     # ------------------------------------------------------------
     # Route API
     # ------------------------------------------------------------
-    def test_find_route_returns_dual_modes(self):
-        """The API exposes exactly two user-facing modes: convenient + cheap.
-        Both are exact; a timed-out mode is null instead of approximated."""
+    def test_find_route_returns_three_variants(self):
+        """The API exposes cheap, convenient and short variants.
+        Cheap/convenient are exact; a timed-out mode is null."""
         status, _, body = self._get(
             f'/api/find-route?from={self.from_id}&to={self.to_id}')
         self.assertEqual(status, 200)
         result = json.loads(body)
         self.assertIn('convenient', result)
         self.assertIn('cheap', result)
-        self.assertNotIn('short', result)
+        self.assertIn('short', result)
+        self.assertIsNotNone(result['short'])
+        if result['short'] is not None:
+            self.assertIn('segments', result['short'])
+            self.assertIn('cost_regular', result['short'])
+            self.assertGreater(len(result['short']['segments']), 0)
+            self.assertGreater(result['short']['total_distance'], 0)
 
     def test_cached_route_skips_pathfinding_executor(self):
         """A warm pair must not queue a no-op job behind a cold search."""
@@ -340,6 +346,7 @@ class TestHandlerEndpoints(unittest.TestCase):
         result = json.loads(body)
         self.assertIn('cheap', result)
         self.assertIn('convenient', result)
+        self.assertIn('short', result)
 
     def test_route_json_cache_skips_hydration(self):
         """A repeated route serves the stored bytes, not a fresh hydration."""
@@ -353,18 +360,44 @@ class TestHandlerEndpoints(unittest.TestCase):
 
         original_pair = handler_mod.pathfinding.get_cached_route_pair
         original_runner = handler_mod.run_pathfinding_with_timeout
+        original_short = handler_mod.pathfinding.get_short_route
         handler_mod.pathfinding.get_cached_route_pair = fail
         handler_mod.run_pathfinding_with_timeout = fail
+        handler_mod.pathfinding.get_short_route = fail
         try:
             status, _, body = self._get(
                 f'/api/find-route?from={self.from_id}&to={self.to_id}')
         finally:
             handler_mod.pathfinding.get_cached_route_pair = original_pair
             handler_mod.run_pathfinding_with_timeout = original_runner
+            handler_mod.pathfinding.get_short_route = original_short
         self.assertEqual(status, 200)
         result = json.loads(body)
         self.assertIn('cheap', result)
         self.assertIn('convenient', result)
+        self.assertIn('short', result)
+
+    def test_warm_pair_without_serialized_cache_gets_short(self):
+        """A pair hydrated from the route cache must still grow the short
+        variant, and a repeat request must then serve it from the bytes."""
+        from server import handler as handler_mod
+
+        key = handler_mod._route_json_key(self.from_id, self.to_id)
+        with handler_mod._route_json_lock:
+            handler_mod._route_json_cache.pop(key, None)
+
+        status, _, body = self._get(
+            f'/api/find-route?from={self.from_id}&to={self.to_id}')
+        self.assertEqual(status, 200)
+        result = json.loads(body)
+        self.assertIn('cheap', result)
+        self.assertIn('convenient', result)
+        self.assertIn('short', result)
+        self.assertIsNotNone(result['short'])
+
+        cached = handler_mod._route_json_get(self.from_id, self.to_id)
+        self.assertIsNotNone(cached)
+        self.assertIn(b'"short"', cached[0])
 
     def test_find_route_cheap_not_more_expensive(self):
         """Exactness invariant: when both exact searches complete, the cheap

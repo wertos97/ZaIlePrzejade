@@ -361,6 +361,24 @@ body {
     line-height: 1.35;
 }
 
+.variant-badges {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 3px;
+    margin-top: 5px;
+}
+
+.variant-badge {
+    display: inline-block;
+    padding: 1px 5px;
+    border-radius: 9px;
+    background: #e8f4fd;
+    color: #1a5276;
+    font-size: 0.68em;
+    font-weight: 700;
+    white-space: nowrap;
+}
+
 .mode-buttons {
     display: flex;
     gap: 8px;
@@ -1657,9 +1675,11 @@ body.maintenance .btn-mode-sm {
     .mobile-variant-card .variant-price {
         display: block;
         margin-top: 1px;
-        font-size: 0.76em;
+        font-size: 0.7em;
         font-weight: 700;
         white-space: nowrap;
+        overflow: hidden;
+        text-overflow: ellipsis;
     }
 
     .mobile-variant-card .variant-meta {
@@ -1670,6 +1690,18 @@ body.maintenance .btn-mode-sm {
         white-space: nowrap;
         overflow: hidden;
         text-overflow: ellipsis;
+    }
+
+    .mobile-variant-card .variant-badges {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 2px;
+        margin-top: 3px;
+    }
+
+    .mobile-variant-card .variant-badge {
+        font-size: 0.62em;
+        padding: 1px 4px;
     }
 
     .btn {

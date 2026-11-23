@@ -1204,6 +1204,16 @@ class MPKRequestHandler(SimpleHTTPRequestHandler):
                     gid = d.get(key)
                     grp = data.stops_grouped.get(gid) if gid else None
                     d[key + '_name'] = grp['name'] if grp else None
+            top_pairs = admin_stats.top_pairs(limit=10)
+            for p in top_pairs:
+                fg = data.stops_grouped.get(p['from'])
+                tg = data.stops_grouped.get(p['to'])
+                p['from_name'] = fg['name'] if fg else p['from']
+                p['to_name'] = tg['name'] if tg else p['to']
+            top_stops = admin_stats.top_stops(limit=10)
+            for st in top_stops:
+                grp = data.stops_grouped.get(st['id'])
+                st['name'] = grp['name'] if grp else st['id']
             self.serve_json({
                 'daily': daily,
                 'unique_total': len(unique_total),
@@ -1214,6 +1224,8 @@ class MPKRequestHandler(SimpleHTTPRequestHandler):
                 'op_hidden': stats_meta.get('op_hidden', {'requests': 0,
                                                           'visits': 0}),
                 'searches': searches,
+                'top_pairs': top_pairs,
+                'top_stops': top_stops,
                 'range': {'from': f_str, 'to': t_str},
                 'restarts': admin_stats.restarts(from_ts=from_ts,
                                                  to_ts=to_ts),
@@ -1649,10 +1661,15 @@ class MPKRequestHandler(SimpleHTTPRequestHandler):
         if cached_pair is not None:
             convenient_result, _convenient_error = cached_pair[0]
             cheap_result, _cheap_error = cached_pair[1]
+            try:
+                short_result, _short_error = pathfinding.get_short_route(
+                    from_stop, to_stop)
+            except Exception:
+                short_result = None
             _cache_ms = int((time.monotonic() - _cache_t0) * 1000)
             self._serve_route_result(
                 from_stop, to_stop, convenient_result, cheap_result,
-                _cache_ms, _is_op)
+                short_result, _cache_ms, _is_op)
             return
 
         _search_t0 = time.monotonic()
@@ -1713,11 +1730,18 @@ class MPKRequestHandler(SimpleHTTPRequestHandler):
                 or "Nie znaleziono trasy między tymi przystankami")})
             return
 
-        # Two user-facing modes only. A mode whose exact search timed out is
-        # null — the frontend shows a timeout toast for the requested mode.
+        # The internal short search also backs the UI's third variant. It
+        # normally reuses the A* result from the cold pair computation
+        # (cache hit), so asking for it here is cheap.
+        try:
+            short_result, _short_error = pathfinding.get_short_route(
+                from_stop, to_stop)
+        except Exception:
+            short_result = None
+
         self._serve_route_result(
             from_stop, to_stop, convenient_result, cheap_result,
-            _search_ms, _is_op)
+            short_result, _search_ms, _is_op)
 
     def _handle_cost(self, query):
         distance_str = query.get('distance', ['0'])[0]
@@ -1995,9 +2019,9 @@ class MPKRequestHandler(SimpleHTTPRequestHandler):
             self._send_body(body)
 
     def _serve_route_result(self, from_stop, to_stop,
-                            convenient_result, cheap_result,
+                            convenient_result, cheap_result, short_result,
                             elapsed_ms, is_operator):
-        """Record stats, cache the final bytes, and serve both modes."""
+        """Record stats, cache the final bytes, and serve all variants."""
         modes = {
             'cheap': _mode_summary(cheap_result),
             'convenient': _mode_summary(convenient_result),
@@ -2014,6 +2038,7 @@ class MPKRequestHandler(SimpleHTTPRequestHandler):
         body, body_gz = _encode_json_pair({
             'convenient': convenient_result,
             'cheap': cheap_result,
+            'short': short_result,
         })
         if convenient_result is not None and cheap_result is not None:
             _route_json_put(from_stop, to_stop, (body, body_gz, modes))

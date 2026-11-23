@@ -31,6 +31,7 @@ PANEL_PAGE = """<!DOCTYPE html>
   .box { background: #fff; border: 1px solid #e3e8ee; border-radius: 10px;
          padding: 16px 18px; margin-bottom: 20px; }
   .box h2 { font-size: .95rem; margin-bottom: 12px; color: #445; }
+  .box h3 { font-size: .82rem; margin: 0 0 8px; color: #556; }
   table { width: 100%; border-collapse: collapse; font-size: .85rem; }
   td, th { padding: 6px 8px; border-bottom: 1px solid #eef1f4; text-align: left; }
   th { color: #667; font-weight: 600; font-size: .75rem; text-transform: uppercase; }
@@ -163,6 +164,7 @@ PANEL_PAGE = """<!DOCTYPE html>
     <a class="nav-pill" href="#sec-live" data-sec="sec-live">Na żywo</a>
     <a class="nav-pill" href="#sec-operator" data-sec="sec-operator">Operator</a>
     <a class="nav-pill" href="#sec-searches" data-sec="sec-searches">Wyszukiwania</a>
+    <a class="nav-pill" href="#sec-rank" data-sec="sec-rank">Popularne</a>
     <a class="nav-pill" href="#sec-req" data-sec="sec-req">Wykresy</a>
     <a class="nav-pill" href="#sec-vis" data-sec="sec-vis">Unikalne IP</a>
     <a class="nav-pill" href="#sec-gtfs" data-sec="sec-gtfs">Dane</a>
@@ -211,6 +213,27 @@ PANEL_PAGE = """<!DOCTYPE html>
           <th scope="col">tania</th><th scope="col">wygodna</th><th scope="col">wynik</th></tr>
       <tbody id="t-searches"></tbody>
     </table></div>
+  </div>
+
+  <div class="box" id="sec-rank">
+    <h2>Popularne trasy i przystanki</h2>
+    <p class="mut" style="margin:-4px 0 10px">Zbiorcze liczby wyszukiwań, bez danych osobowych. Licznik nie obejmuje ruchu właściciela.</p>
+    <div class="cols">
+      <div>
+        <h3>Najczęstsze pary</h3>
+        <div class="scrollbox"><table>
+          <tr><th>#</th><th>trasa</th><th>wyszukiwania</th></tr>
+          <tbody id="t-top-pairs"></tbody>
+        </table></div>
+      </div>
+      <div>
+        <h3>Najczęstsze przystanki</h3>
+        <div class="scrollbox"><table>
+          <tr><th>#</th><th>przystanek</th><th>wyszukiwania</th></tr>
+          <tbody id="t-top-stops"></tbody>
+        </table></div>
+      </div>
+    </div>
   </div>
 
   <div class="box" id="sec-req">
@@ -683,6 +706,29 @@ function searchAnomalies(s){
     chips.push(['orange', 'wolne']);
   return chips;
 }
+function renderRanking(pairs, stops){
+  const tbodyPairs = document.getElementById('t-top-pairs');
+  const tbodyStops = document.getElementById('t-top-stops');
+  if (!tbodyPairs || !tbodyStops) return;
+  if (!pairs || !pairs.length) {
+    tbodyPairs.innerHTML = '<tr><td colspan="3" class="mut">brak danych</td></tr>';
+  } else {
+    tbodyPairs.innerHTML = pairs.map(function(p, i){
+      return '<tr><td>' + (i + 1) + '</td><td>' +
+        esc((p.from_name || p.from || '?') + ' → ' + (p.to_name || p.to || '?')) +
+        '</td><td>' + (p.count || 0) + '</td></tr>';
+    }).join('');
+  }
+  if (!stops || !stops.length) {
+    tbodyStops.innerHTML = '<tr><td colspan="3" class="mut">brak danych</td></tr>';
+  } else {
+    tbodyStops.innerHTML = stops.map(function(s, i){
+      return '<tr><td>' + (i + 1) + '</td><td>' +
+        esc(s.name || s.id || '?') + '</td><td>' + (s.count || 0) + '</td></tr>';
+    }).join('');
+  }
+}
+
 function renderSearches(list){
   lastSearches = list || [];
   const shown = searchFilter === 'anom'
@@ -801,6 +847,7 @@ function render(s){
       + '</table></div>'
     : '<span class="mut">brak wdrożeń w tym zakresie</span>';
 
+  renderRanking(s.top_pairs || [], s.top_stops || []);
   renderSearches(s.searches || []);
 }
 
@@ -1041,8 +1088,8 @@ function initSectionNav(){
       }
     });
   }, {rootMargin: '-30% 0px -60% 0px'});
-  ['sec-live', 'sec-operator', 'sec-searches', 'sec-req', 'sec-vis',
-   'sec-gtfs', 'sec-sys']
+  ['sec-live', 'sec-operator', 'sec-searches', 'sec-rank', 'sec-req',
+   'sec-vis', 'sec-gtfs', 'sec-sys']
     .forEach(function(id){
       const el = document.getElementById(id);
       if (el) obs.observe(el);
