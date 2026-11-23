@@ -399,6 +399,25 @@ class TestHandlerEndpoints(unittest.TestCase):
         self.assertIsNotNone(cached)
         self.assertIn(b'"short"', cached[0])
 
+    def test_short_failure_is_not_serialized_into_cache(self):
+        """A transiently missing short variant must not be baked into the
+        warm response cache; the next request retries it."""
+        from server import handler as handler_mod
+
+        key = handler_mod._route_json_key(self.from_id, self.to_id)
+        with handler_mod._route_json_lock:
+            handler_mod._route_json_cache.pop(key, None)
+        original_short = handler_mod.pathfinding.get_short_route
+        handler_mod.pathfinding.get_short_route = lambda *_a: (None, 'Timeout')
+        try:
+            status, _, body = self._get(
+                f'/api/find-route?from={self.from_id}&to={self.to_id}')
+        finally:
+            handler_mod.pathfinding.get_short_route = original_short
+        self.assertEqual(status, 200)
+        self.assertIsNone(json.loads(body)['short'])
+        self.assertIsNone(handler_mod._route_json_get(self.from_id, self.to_id))
+
     def test_find_route_cheap_not_more_expensive(self):
         """Exactness invariant: when both exact searches complete, the cheap
         fare can never exceed the convenient route's fare."""

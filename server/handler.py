@@ -2040,7 +2040,8 @@ class MPKRequestHandler(SimpleHTTPRequestHandler):
             'cheap': cheap_result,
             'short': short_result,
         })
-        if convenient_result is not None and cheap_result is not None:
+        if (convenient_result is not None and cheap_result is not None
+                and short_result is not None):
             _route_json_put(from_stop, to_stop, (body, body_gz, modes))
         self._serve_json_bytes(body, body_gz)
 
