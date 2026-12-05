@@ -225,46 +225,27 @@ class TestHandlerEndpoints(unittest.TestCase):
         ET.fromstring(body)
         self.assertNotIn(b'svg:', body)
 
-    def test_og_image_price_font_scales_down(self):
-        """A capped fare ("20.00 / 10.00 zł") must render with a smaller
-        price font so the text keeps a safe gap before the logo on the
-        right; a typical fare keeps the full 120 px.
-
-        Data-independent: the sizing rule is tested with synthetic cached
-        results (real GTFS fares change with every feed refresh).
-        """
+    def test_og_image_uses_normal_fare_only(self):
+        """The social card shows the normal fare, never the reduced one."""
         from server import pathfinding as pf_mod
         from server import handler as handler_mod
         orig = pf_mod.get_cached_route_result
+        pf_mod.get_cached_route_result = lambda *a: (
+            {'cost_regular': 19.5, 'cost_reduced': 9.75}, None)
+        try:
+            svg = handler_mod.MPKRequestHandler._generate_og_image_svg(
+                object.__new__(handler_mod.MPKRequestHandler),
+                self.from_id, self.to_id, 'cheap')
+        finally:
+            pf_mod.get_cached_route_result = orig
+        self.assertIn('19,50', svg)
+        self.assertNotIn('9,75', svg)
+        self.assertNotIn('ulgowy', svg)
 
-        def price_font_for(cost_regular, cost_reduced):
-            pf_mod.get_cached_route_result = lambda *a: (
-                {'cost_regular': cost_regular,
-                 'cost_reduced': cost_reduced}, None)
-            try:
-                svg = handler_mod.MPKRequestHandler.\
-                    _generate_og_image_svg(
-                        object.__new__(handler_mod.MPKRequestHandler),
-                        self.from_id, self.to_id, 'cheap')
-            finally:
-                pf_mod.get_cached_route_result = orig
-            m = re.search(rb'<text x="80" y="548"[^>]*', svg.encode())
-            self.assertIsNotNone(m, 'price text not found')
-            font = int(re.search(rb'font-size="(\d+)"', m.group(0)).group(1))
-            pinned = b'textLength="760"' in m.group(0)
-            return font, pinned
-
-        # krótka kwota ("4.00 / 2.00 zł"): pełna czcionka, bez ściskania
-        f_short, pin_short = price_font_for(4.0, 2.0)
-        self.assertEqual(f_short, 120)
-        self.assertFalse(pin_short)
-
-        # długa kwota ("20.00 / 10.00 zł") — czcionka w dół i prawy brzeg
-        # przypięty na x=840 (~100 px przed logo)
-        f_cap, pin_cap = price_font_for(20.0, 10.0)
-        self.assertGreaterEqual(f_cap, 96)
-        self.assertLess(f_cap, 120)
-        self.assertTrue(pin_cap)
+    def test_normal_fare_formatter(self):
+        from server.handler import _format_normal_fare
+        self.assertEqual(_format_normal_fare(19.5), '19,50 zł')
+        self.assertEqual(_format_normal_fare(None), '')
 
     def test_og_image_with_invalid_stops(self):
         """Invalid stop ids degrade gracefully (no crash, no route info)."""

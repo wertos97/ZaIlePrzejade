@@ -96,7 +96,7 @@ def _estimate_bold_text_width(text: str, font_size: float) -> float:
     """Approximate rendered width of `text` in Arial Bold at `font_size` px.
 
     Per-character em widths (Arial Bold metrics, rounded): digits 0.556,
-    dots/spaces/slashes 0.278, lowercase 0.55-0.61, others 0.6. Only used
+    dots/spaces/slashes 0.278, lowercase/other letters 0.55. Only used
     to pick a font size — an exact measurement is impossible without a
     rendering engine.
     """
@@ -107,19 +107,18 @@ def _estimate_bold_text_width(text: str, font_size: float) -> float:
         elif ch in ' .,:;/':
             width_em += 0.278
         else:
-            # litery (w tym polskie znaki) — konserwatywnie szeroko
-            width_em += 0.62
+            # litery (w tym polskie znaki) — średnia dla Selawik/Segoe UI
+            width_em += 0.55
     return width_em * font_size
 
 
-def _truncate_og_name(name: str, max_chars: int = 26) -> str:
-    if len(name) <= max_chars:
-        return name
-    cut = name[:max_chars - 3]
-    last_space = cut.rfind(' ')
-    if last_space > max_chars * 0.5:
-        cut = cut[:last_space]
-    return cut.rstrip() + '...'
+def _format_normal_fare(value) -> str:
+    """Normal fare only, formatted with the Polish decimal comma."""
+    try:
+        amount = float(value)
+    except (TypeError, ValueError):
+        return ""
+    return f"{amount:.2f}".replace(".", ",") + " zł"
 
 
 def _extract_svg_inner(svg_content: str) -> str:
@@ -228,7 +227,6 @@ def _user_facing_error(error_msg):
 # Constants
 # ============================================================
 PUBLIC_DIR = os.path.realpath(data.PUBLIC_DIR)
-_PUBLIC_HOST = PUBLIC_BASE_URL.split('//', 1)[-1]
 _og_png_fallback_logged = False
 
 # Serialized /api/find-route payloads. Hydration + json.dumps + gzip on every
@@ -1070,8 +1068,9 @@ class MPKRequestHandler(SimpleHTTPRequestHandler):
                 from_stop, to_stop, cache_mode)
             if result:
                 description += (
-                    f" Szacunkowa cena: {result['cost_regular']:.2f} zł normalny"
-                    f" / {result['cost_reduced']:.2f} zł ulgowy.")
+                    f" Szacunkowa cena: "
+                    f"{_format_normal_fare(result['cost_regular'])} "
+                    f"(normalny).")
             alt = f"Podgląd trasy: {from_name} → {to_name}"
 
             page_html = _rewrite_og_meta(page_html, {
@@ -2113,7 +2112,7 @@ class MPKRequestHandler(SimpleHTTPRequestHandler):
     # OG image generation
     # ------------------------------------------------------------
     def _og_image_parts(self, from_stop_id, to_stop_id, mode):
-        """Resolve names and the cached fare for a preview."""
+        """Resolve names and the normal cached fare for a preview."""
         from_name = "Przystanek początkowy"
         to_name = "Przystanek końcowy"
         cost_text = ""
@@ -2135,63 +2134,125 @@ class MPKRequestHandler(SimpleHTTPRequestHandler):
             result, _err = pathfinding.get_cached_route_result(
                 from_stop_id, to_stop_id, mode)
             if result:
-                cost_text = f"{result['cost_regular']:.2f} / {result['cost_reduced']:.2f} zł"
+                cost_text = _format_normal_fare(result['cost_regular'])
 
-        return _truncate_og_name(from_name), _truncate_og_name(to_name), cost_text
+        return from_name, to_name, cost_text
 
     def _render_og_image_svg(self, from_name, to_name, cost_text):
         """Render the SVG fallback used when Pillow is unavailable."""
-        if not cost_text:
-            cost_text = "Sprawdź cenę"
+        font_family = "Selawik, 'Segoe UI', Arial, Helvetica, sans-serif"
 
-        def esc(s):
-            return html.escape(str(s), quote=True)
+        def esc(value):
+            return html.escape(str(value), quote=True)
 
-        from_name_esc = esc(from_name)
-        to_name_esc = esc(to_name)
-        cost_text_esc = esc(cost_text)
+        def name_lines(name):
+            name = " ".join(str(name or "").split()) or "Przystanek"
+            if " / " in name:
+                left, right = name.split(" / ", 1)
+                return [left + " /", right]
+            if " do " in name and len(name) > 30:
+                left, right = name.split(" do ", 1)
+                return [left, "do " + right]
+            if len(name) > 30:
+                cut = name[:30].rfind(" ")
+                if cut > 8:
+                    return [name[:cut], name[cut + 1:]]
+            return [name]
 
-        from_fit = ' textLength="820" lengthAdjust="spacingAndGlyphs"' if len(from_name) > 24 else ''
-        to_fit = ' textLength="820" lengthAdjust="spacingAndGlyphs"' if len(to_name) > 24 else ''
-        # Cena: długa kwota (np. obie stawki na capie "20.00 / 20.00 zł")
-        # przy 120 px dochodzi do logo po prawej — skaluj czcionkę tak, by
-        # tekst kończył się ~50 px przed logo, z podłogą 72 px.
-        price_font = 120
-        price_fit = ''
+        def name_svg(name, x, first_y, second_y):
+            lines = name_lines(name)
+            ys = [first_y, second_y]
+            if len(lines) == 1:
+                ys = [round((first_y + second_y) / 2)]
+            parts = []
+            for line, y in zip(lines, ys):
+                fit = ""
+                if _estimate_bold_text_width(line, 40) > 600:
+                    fit = ' textLength="540" lengthAdjust="spacingAndGlyphs"'
+                parts.append(
+                    f'  <text x="{x}" y="{y}" font-family="{font_family}" '
+                    f'font-size="40" font-weight="bold" fill="#333333"{fit}>'
+                    f'{esc(line)}</text>\n')
+            return "".join(parts)
+
         if cost_text:
-            est_w = _estimate_bold_text_width(cost_text, price_font)
-            if est_w > 760:
-                # dłuższe kwoty: nieco mniejsza czcionka + dociągnięcie
-                # prawej krawędzi do x=840 (textLength) — ~100 px przerwy
-                # przed logo, niezależnie od długości tekstu
-                price_font = max(96, int(price_font * 760 / est_w))
-                price_fit = ' textLength="760" lengthAdjust="spacingAndGlyphs"'
+            parts = cost_text.rsplit(" ", 1)
+            if len(parts) == 2 and parts[1] == "zł":
+                number, currency = parts
+            else:
+                number, currency = cost_text, ""
+            price_font = 128
+            est = _estimate_bold_text_width(number, price_font)
+            if est > 340:
+                price_font = max(64, int(price_font * 340 / est))
+                est = _estimate_bold_text_width(number, price_font)
+            currency_size = max(24, round(price_font * 0.27))
+            price_svg = (
+                f'  <text x="752" y="515" font-family="{font_family}" '
+                f'font-size="{price_font}" font-weight="bold" fill="#ffffff">'
+                f'{esc(number)}</text>\n')
+            if currency:
+                price_svg += (
+                    f'  <text x="{752 + int(est) + 20}" y="515" '
+                    f'font-family="{font_family}" font-size="{currency_size}" '
+                    f'font-weight="bold" fill="#e8f4fd">{esc(currency)}</text>\n')
+        else:
+            price_svg = (
+                f'  <text x="752" y="515" font-family="{font_family}" '
+                f'font-size="56" font-weight="bold" fill="#ffffff">'
+                f'Sprawdź cenę</text>\n')
 
         svg = (
             '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 630">\n'
             '  <defs>\n'
-            '    <linearGradient id="bg" x1="0" y1="0" x2="0" y2="1">\n'
-            '      <stop offset="0%" stop-color="#0d2137"/>\n'
-            '      <stop offset="100%" stop-color="#1a3a52"/>\n'
+            '    <linearGradient id="panel" x1="0" y1="0" x2="0" y2="1">\n'
+            '      <stop offset="0%" stop-color="#1a5276"/>\n'
+            '      <stop offset="100%" stop-color="#123f5e"/>\n'
             '    </linearGradient>\n'
+            '    <filter id="shadow" x="-20%" y="-20%" width="140%" height="140%">\n'
+            '      <feDropShadow dx="0" dy="14" stdDeviation="14" '
+            'flood-color="#142d46" flood-opacity="0.35"/>\n'
+            '    </filter>\n'
             '  </defs>\n'
-            '  <rect width="1200" height="630" fill="url(#bg)"/>\n'
+            '  <rect width="1200" height="630" fill="#f5f5f5"/>\n'
+            '  <rect x="712" y="36" width="452" height="558" rx="30" '
+            'fill="url(#panel)" filter="url(#shadow)"/>\n'
             '\n'
-            '  <text x="80" y="77" font-family="Arial, Helvetica, sans-serif" font-size="32" font-weight="bold" fill="#5dade2">SKĄD</text>\n'
-            f'  <text x="80" y="145" font-family="Arial, Helvetica, sans-serif" font-size="55" font-weight="bold" fill="#ecf0f1"{from_fit}>{from_name_esc}</text>\n'
-            '  <text x="80" y="230" font-family="Arial, Helvetica, sans-serif" font-size="32" font-weight="bold" fill="#5dade2">DOKĄD</text>\n'
-            f'  <text x="80" y="298" font-family="Arial, Helvetica, sans-serif" font-size="55" font-weight="bold" fill="#ecf0f1"{to_fit}>{to_name_esc}</text>\n'
-            '  <line x1="80" y1="346" x2="240" y2="346" stroke="#5dade2" stroke-width="4"/>\n'
-            '  <text x="80" y="431" font-family="Arial, Helvetica, sans-serif" font-size="36" font-weight="normal" fill="#5dade2">CENA BILETU</text>\n'
-            f'  <text x="80" y="548" font-family="Arial, Helvetica, sans-serif" font-size="{price_font}"{price_fit} font-weight="bold" fill="#ffffff">{cost_text_esc}</text>\n'
-            f'  <g transform="translate(930,400) scale(2.5)">\n'
+            f'  <text x="64" y="80" font-family="{font_family}" font-size="24" '
+            'font-weight="bold" fill="#1a5276">TARYFA ODLEGŁOŚCIOWA</text>\n'
+            '  <line x1="64" y1="110" x2="672" y2="110" '
+            'stroke="#d6e6f5" stroke-width="2"/>\n'
+            '  <line x1="64" y1="224" x2="64" y2="337" '
+            'stroke="#2874a6" stroke-width="3"/>\n'
+            '  <circle cx="64" cy="203" r="21" fill="#1a5276"/>\n'
+            f'  <text x="64" y="209" font-family="{font_family}" font-size="17" '
+            'font-weight="bold" fill="#ffffff" text-anchor="middle">A</text>\n'
+            '  <circle cx="64" cy="358" r="21" fill="#1a5276"/>\n'
+            f'  <text x="64" y="364" font-family="{font_family}" font-size="17" '
+            'font-weight="bold" fill="#ffffff" text-anchor="middle">B</text>\n'
+            f'{name_svg(from_name, 128, 190, 235)}'
+            f'{name_svg(to_name, 128, 345, 390)}'
+            '  <line x1="64" y1="520" x2="672" y2="520" '
+            'stroke="#d6e6f5" stroke-width="2"/>\n'
+            '  <g transform="translate(64,552) scale(0.9)">\n'
         )
         logo_inner = _extract_svg_inner(data.logo_svg_content)
         logo_inner = sanitize_svg(logo_inner)
         svg += f'  {logo_inner.strip()}\n'
         svg += '  </g>\n'
         svg += (
-            f'  <text x="1010" y="577" font-family="Arial, Helvetica, sans-serif" font-size="32" font-weight="bold" fill="#7f8c8d" text-anchor="middle">{_PUBLIC_HOST}</text>\n'
+            f'  <text x="134" y="587" font-family="{font_family}" font-size="30" '
+            'font-weight="bold" fill="#1a5276">zaileprzeja.de</text>\n'
+            '\n'
+            f'  <text x="752" y="160" font-family="{font_family}" font-size="32" '
+            'font-weight="bold" fill="#ffffff">KRAKÓW</text>\n'
+            '  <line x1="752" y1="190" x2="1124" y2="190" '
+            'stroke="#5dade2" stroke-width="2"/>\n'
+            f'  <text x="752" y="239" font-family="{font_family}" font-size="26" '
+            'font-weight="bold" fill="#e8f4fd">NORMALNY</text>\n'
+            f'  <text x="752" y="380" font-family="{font_family}" font-size="22" '
+            'font-weight="bold" fill="#e8f4fd">CENA</text>\n'
+            f'{price_svg}'
             '</svg>'
         )
         return svg
