@@ -593,7 +593,7 @@ document.getElementById('btn-op-toggle').addEventListener('click', function(){
   loadStats();
 });
 
-// ---- Stan na żywo (/api/status jest publiczny, tu wołamy z sesji) ----
+// ---- Stan na żywo (/_app/status wewnętrzny, cookie zip_session z /panel) ----
 function fmtUptimeS(sec){
   sec = Math.max(0, Math.round(sec || 0));
   const d = Math.floor(sec / 86400), h = Math.floor((sec % 86400) / 3600),
@@ -610,7 +610,7 @@ function levelColor(frac){
 async function loadLive(){
   let r;
   try {
-    r = await fetch('/api/status', {credentials:'same-origin'});
+    r = await fetch('/_app/status', {credentials:'same-origin'});
   } catch(e){ return; }
   if (!r.ok) return;
   renderLive(await r.json());

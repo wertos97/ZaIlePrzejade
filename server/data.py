@@ -7,6 +7,7 @@ All data structures are module-level globals available to other server modules.
 
 import json
 import logging
+import math
 import os
 import re
 import xml.etree.ElementTree as ET
@@ -54,36 +55,175 @@ stops_by_id = {s['id']: s for s in stops_list}
 stops_grouped = {}
 stops_by_name_grouped = defaultdict(list)
 
-for s in stops_list:
-    name_lower = s['name'].lower()
-    if name_lower not in stops_by_name_grouped:
-        group_id = f"group_{len(stops_grouped)}"
+# A stop group is a physically coherent stop: platforms of the same name
+# that are walk-connected (<= 200 m, the GTFS transfer radius) and whose
+# maximum pairwise spread is <= 250 m. Groups that break either rule are
+# split; when a name is split, the platform codes disambiguate the entries.
+_GROUP_MAX_SPREAD_KM = 0.25
+
+_transfer_adj = defaultdict(set)
+for _sid, _edges in adjacency_raw.items():
+    for _edge in _edges:
+        if _edge.get('route_id') == 'transfer':
+            _transfer_adj[_sid].add(_edge.get('to'))
+
+
+def _haversine_km(lat1, lon1, lat2, lon2):
+    radius = 6371.0
+    p1 = math.radians(lat1)
+    p2 = math.radians(lat2)
+    dp = p2 - p1
+    dl = math.radians(lon2 - lon1)
+    h = (math.sin(dp / 2) ** 2
+         + math.cos(p1) * math.cos(p2) * math.sin(dl / 2) ** 2)
+    return 2 * radius * math.asin(math.sqrt(min(1.0, h)))
+
+
+def _platform_spread_km(platforms):
+    max_d = 0.0
+    for i in range(len(platforms)):
+        for j in range(i + 1, len(platforms)):
+            d = _haversine_km(
+                platforms[i]['lat'], platforms[i]['lon'],
+                platforms[j]['lat'], platforms[j]['lon'])
+            if d > max_d:
+                max_d = d
+    return max_d
+
+
+def _walk_components(platforms):
+    by_id = {p['id']: p for p in platforms}
+    seen = set()
+    components = []
+    for platform in platforms:
+        sid = platform['id']
+        if sid in seen:
+            continue
+        stack = [sid]
+        seen.add(sid)
+        ids = []
+        while stack:
+            current = stack.pop()
+            ids.append(current)
+            for nxt in _transfer_adj.get(current, ()):
+                if nxt in by_id and nxt not in seen:
+                    seen.add(nxt)
+                    stack.append(nxt)
+        components.append([by_id[i] for i in ids])
+    return components
+
+
+def _cluster_by_diameter(platforms, max_km):
+    """Complete-linkage clustering: every cluster has diameter <= max_km."""
+    clusters = [[p] for p in platforms]
+    while True:
+        best = None
+        for i in range(len(clusters)):
+            for j in range(i + 1, len(clusters)):
+                d = max(
+                    _haversine_km(a['lat'], a['lon'], b['lat'], b['lon'])
+                    for a in clusters[i] for b in clusters[j])
+                if d <= max_km and (best is None or d < best[0]):
+                    best = (d, i, j)
+        if best is None:
+            break
+        _d, i, j = best
+        clusters[i].extend(clusters[j])
+        clusters.pop(j)
+    return clusters
+
+
+def _code_suffix(codes):
+    if not codes:
+        return None
+    if len(codes) == 1:
+        return codes[0]
+    prefixes = {c.split('-', 1)[0] for c in codes}
+    if len(prefixes) == 1 and all('-' in c for c in codes):
+        prefix = codes[0].split('-', 1)[0]
+        return prefix + '-' + '/'.join(c.split('-', 1)[1] for c in codes)
+    return '/'.join(codes)
+
+
+def _split_platforms(platforms):
+    """Split one name group into physically coherent stop groups."""
+    parts = []
+    for component in _walk_components(platforms):
+        if _platform_spread_km(component) <= _GROUP_MAX_SPREAD_KM:
+            parts.append(component)
+        else:
+            parts.extend(_cluster_by_diameter(component, _GROUP_MAX_SPREAD_KM))
+    # Safety: a diameter split can theoretically leave a cluster whose
+    # platforms are not walk-connected; split those by walk component.
+    result = []
+    for part in parts:
+        walk_parts = _walk_components(part)
+        if len(walk_parts) > 1:
+            result.extend(walk_parts)
+        else:
+            result.append(part)
+    return result
+
+
+_platforms_by_name = defaultdict(list)
+for _stop in stops_list:
+    _platforms_by_name[_stop['name'].lower()].append(_stop)
+
+_name_order = list(_platforms_by_name.keys())
+_next_new_group = len(_name_order)
+for _name_index, _name_lower in enumerate(_name_order):
+    _platforms = _platforms_by_name[_name_lower]
+    base_name = _platforms[0]['name']
+    _order = {p['id']: i for i, p in enumerate(_platforms)}
+    components = _split_platforms(_platforms)
+    components.sort(key=lambda c: min(_order[p['id']] for p in c))
+    multiple = len(components) > 1
+    base_group_id = f"group_{_name_index}"
+    for _index, component in enumerate(components):
+        group_name = base_name
+        if multiple:
+            codes = sorted({p['code'] for p in component if p.get('code')})
+            suffix = _code_suffix(codes) or str(_index + 1)
+            group_name = f"{base_name} ({suffix})"
+        candidate = group_name
+        n = 2
+        while candidate.lower() in stops_by_name_grouped:
+            candidate = f"{group_name} #{n}"
+            n += 1
+        group_name = candidate
+
+        by_code = {}
+        for p in component:
+            key = p.get('code') or p['id']
+            by_code.setdefault(key, []).append(p)
+        unique_points = []
+        for same_code in by_code.values():
+            unique_points.append((
+                sum(x['lat'] for x in same_code) / len(same_code),
+                sum(x['lon'] for x in same_code) / len(same_code),
+            ))
+
+        if _index == 0:
+            group_id = base_group_id
+        else:
+            group_id = f"group_{_next_new_group}"
+            _next_new_group += 1
         stops_grouped[group_id] = {
             'id': group_id,
-            'name': s['name'],
-            'platforms': [],
-            'lat': s['lat'],
-            'lon': s['lon'],
-            'modes': set(),
+            'name': group_name,
+            'platforms': [{
+                'id': p['id'],
+                'code': p['code'],
+                'lat': p['lat'],
+                'lon': p['lon'],
+                'mode': p['mode'],
+            } for p in component],
+            'lat': sum(pt[0] for pt in unique_points) / len(unique_points),
+            'lon': sum(pt[1] for pt in unique_points) / len(unique_points),
+            'modes': sorted({p['mode'] for p in component}),
+            'platform_count': len(by_code),
         }
-        stops_by_name_grouped[name_lower].append(group_id)
-    
-    group_id = stops_by_name_grouped[name_lower][0]
-    group = stops_grouped[group_id]
-    group['platforms'].append({
-        'id': s['id'],
-        'code': s['code'],
-        'lat': s['lat'],
-        'lon': s['lon'],
-        'mode': s['mode'],
-    })
-    group['modes'].add(s['mode'])
-    n = len(group['platforms'])
-    group['lat'] = (group['lat'] * (n - 1) + s['lat']) / n
-    group['lon'] = (group['lon'] * (n - 1) + s['lon']) / n
-
-for g in stops_grouped.values():
-    g['modes'] = sorted(list(g['modes']))
+        stops_by_name_grouped[group_name.lower()].append(group_id)
 
 stop_to_group = {}
 for group_id, group in stops_grouped.items():
@@ -94,21 +234,13 @@ logger.info("Stop groups built", extra={"platforms": len(stops_by_id), "groups":
 
 routes_by_id = {r['route_id']: r for r in routes_list}
 
+# GTFS edges are directed per trip. Do NOT synthesize reverse edges:
+# opposite-direction trips use their own platform IDs, and a synthetic
+# reverse edge would allow riding against a one-way line.
 adjacency = defaultdict(list)
 for stop_id, edges in adjacency_raw.items():
     for edge in edges:
         adjacency[stop_id].append(dict(edge))
-        to_stop = edge['to']
-        reverse_edge = {
-            'to': stop_id,
-            'distance': edge['distance'],
-            'time': edge.get('time'),
-            'route_id': edge['route_id'],
-            'direction': edge['direction'],
-            'mode': edge['mode'],
-            'headsign': edge['headsign'],
-        }
-        adjacency[to_stop].append(reverse_edge)
 
 logger.info("Adjacency list built", extra={"nodes": len(adjacency)})
 

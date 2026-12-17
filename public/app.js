@@ -105,7 +105,7 @@ function updateMaintenanceBanner(active, progress, phase) {
 }
 
 function pollMaintenance() {
-    return fetch('/api/maintenance')
+    return fetch('/_app/maintenance')
         .then(function(r) { return r.ok ? r.json() : null; })
         .then(function(s) {
             if (!s) return;
@@ -154,7 +154,7 @@ document.addEventListener('DOMContentLoaded', function() {
     pollMaintenance();
     warmHelpCache();
     // Non-blocking health check — show banner if server is overloaded
-    fetch('/api/health').then(function(r) {
+    fetch('/_app/health').then(function(r) {
         if (!r.ok) showBanner('Serwer chwilowo niedostępny. Odśwież stronę za chwilę.');
     }).catch(function() {
         showBanner('Serwer chwilowo niedostępny. Odśwież stronę za chwilę.');
@@ -253,7 +253,7 @@ function initMap() {
     document.getElementById('map').appendChild(dataInfoEl);
 
     // Fetch and display the GTFS data version
-    fetch('/api/data-info')
+    fetch('/_app/data-info')
         .then(r => r.json())
         .then(info => {
             let versionText = '';
@@ -285,7 +285,7 @@ function initMap() {
 
     // The app version never changes while the server runs — one fetch on
     // page load, no polling.
-    fetch('/api/version')
+    fetch('/_app/version')
         .then(r => r.json())
         .then(s => {
             if (s && s.version) {
@@ -298,7 +298,7 @@ function initMap() {
     // Pricing panel: values live in pricing.json on the server; keep the
     // hardcoded HTML as fallback and overwrite when the API responds.
     const zl = n => n.toFixed(2).replace('.', ',') + ' zł';
-    fetch('/api/pricing')
+    fetch('/_app/pricing')
         .then(r => r.json())
         .then(p => {
             const set = (id, text) => {
@@ -315,7 +315,7 @@ function initMap() {
 }
 
 // ------------------------------------------------------------
-// Floating map overlay: live figures from /api/status, rendered in
+// Floating map overlay: live figures from /_app/status, rendered in
 // the map's top-right corner. Refreshes every few seconds while open.
 // ------------------------------------------------------------
 const SERVER_PANEL_REFRESH_MS = 4000;
@@ -332,7 +332,7 @@ function closeServerPanel() {
 
 function toggleServerPanel() {
     if (document.getElementById('server-stats-panel')) { closeServerPanel(); return; }
-    fetch('/api/status')
+    fetch('/_app/status')
         .then(r => r.json())
         .then(s => { if (s) renderServerStatsPanel(s); })
         .catch(() => { /* keep closed on transient errors */ });
@@ -352,7 +352,7 @@ function fmtUptime(sec) {
 
 // Panel sections: declarative, so the panel can re-render values in place
 // on live refresh without rebuilding the DOM (tooltips survive).
-// Each row's get(state) derives text/colour from the FRESH /api/status.
+// Each row's get(state) derives text/colour from the FRESH /_app/status.
 function serverPanelSections() {
     return [
         {
@@ -561,7 +561,7 @@ function renderServerStatsPanel(s) {
             closeServerPanel(); // safety net — stop ticking after manual removal
             return;
         }
-        fetch('/api/status')
+        fetch('/_app/status')
             .then(r => { if (!r.ok) throw new Error('HTTP ' + r.status); return r.json(); })
             .then(s2 => {
                 const p = document.getElementById('server-stats-panel');
@@ -1066,11 +1066,11 @@ function closeCustomPopup() {
 async function loadStops() {
     let stopGroups = null;
 
-    // /api/stops is cheap; transient failures (429 burst, proxy hiccup) must
+    // /_app/stops is cheap; transient failures (429 burst, proxy hiccup) must
     // not leave the map blank — retry briefly before giving up.
     for (let attempt = 1; attempt <= 3; attempt++) {
         try {
-            const response = await fetch('/api/stops');
+            const response = await fetch('/_app/stops');
             if (!response.ok) {
                 throw new Error('HTTP ' + response.status);
             }
@@ -1174,7 +1174,7 @@ function handleSearch(input, resultsId, field) {
         }
         searchAbortController = new AbortController();
         try {
-            const response = await fetch(`/api/stops/search?q=${encodeURIComponent(query)}`,
+            const response = await fetch(`/_app/stops/search?q=${encodeURIComponent(query)}`,
                 { signal: searchAbortController.signal });
             const results = await response.json();
 

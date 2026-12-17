@@ -1768,8 +1768,11 @@ _CACHE_DIR = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file
 #  v10: hypothetical Interpretation B removed; result carries only the
 #  official per-ride model (total_billed_distance = sum of ride A→B legs);
 #  v11: all group platforms considered (no 2-platform truncation that
-#  skipped separate walk components / whole lines at some stops)).
-_CACHE_ALGO_VERSION = 'v11'
+#  skipped separate walk components / whole lines at some stops);
+#  v12: stop groups split into physically coherent clusters (walk-connected,
+#  max spread 250 m) with code-suffixed names; base group IDs preserved;
+#  adjacency is directed GTFS (no synthetic reverse edges)).
+_CACHE_ALGO_VERSION = 'v12'
 
 _sqlite_conn = None
 _SQLITE_LOCK = threading.Lock()

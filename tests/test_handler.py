@@ -86,6 +86,14 @@ class TestHandlerEndpoints(unittest.TestCase):
         self.assertEqual(int.from_bytes(body[16:20], 'big'), 1200)
         self.assertEqual(int.from_bytes(body[20:24], 'big'), 630)
 
+    def _app_cookie(self):
+        _status, headers, _body = self._get('/')
+        set_cookie = next(
+            (value for key, value in headers.items()
+             if key.lower() == 'set-cookie'), '')
+        self.assertIn('zip_session=', set_cookie)
+        return set_cookie.split(';', 1)[0]
+
     # ------------------------------------------------------------
     # P0 regressions
     # ------------------------------------------------------------
@@ -150,7 +158,7 @@ class TestHandlerEndpoints(unittest.TestCase):
             self.assertIn(
                 f'<link rel="canonical" href="https://zaileprzeja.de{path}">',
                 text)
-            self.assertIn('/pages.css', text)
+            self.assertIn('/pages.min.css', text)
             self.assertIn('<nav class="site-nav"', text)
         # Trailing slash works too.
         status, _, body = self._get('/o-taryfie/')
@@ -300,6 +308,75 @@ class TestHandlerEndpoints(unittest.TestCase):
         self.assertEqual(status, 200)
         self._assert_png(headers, body)
         self.assertIn('immutable', headers.get('Cache-Control', ''))
+
+    def test_app_api_requires_session(self):
+        with self.assertRaises(urllib.error.HTTPError) as cm:
+            self._get('/_app/version')
+        self.assertEqual(cm.exception.code, 401)
+        cm.exception.read()
+        with self.assertRaises(urllib.error.HTTPError) as cm:
+            self._get('/_app/version', {'Cookie': 'zip_session=1.bad.bad'})
+        self.assertEqual(cm.exception.code, 401)
+        cm.exception.read()
+
+    def test_app_api_works_with_session_cookie(self):
+        cookie = self._app_cookie()
+        status, _headers, body = self._get('/_app/version', {'Cookie': cookie})
+        self.assertEqual(status, 200)
+        self.assertEqual(json.loads(body)['version'], APP_VERSION)
+        status, _headers, body = self._get('/_app/status', {'Cookie': cookie})
+        self.assertEqual(status, 200)
+        self.assertIn('uptime_seconds', json.loads(body))
+
+    def test_public_api_disabled_hides_json_endpoints(self):
+        from server import handler as handler_mod
+        original = handler_mod.PUBLIC_API_ENABLED
+        handler_mod.PUBLIC_API_ENABLED = False
+        try:
+            with self.assertRaises(urllib.error.HTTPError) as cm:
+                self._get('/api/stops')
+            self.assertEqual(cm.exception.code, 404)
+            cm.exception.read()
+            status, _headers, _body = self._get('/api/health')
+            self.assertEqual(status, 200)
+            status, _headers, body = self._get('/api/version')
+            self.assertEqual(json.loads(body)['version'], APP_VERSION)
+            status, headers, body = self._get(
+                f'/api/og-image?from={self.from_id}'
+                f'&to={self.to_id}&mode=short')
+            self.assertEqual(status, 200)
+            self._assert_png(headers, body)
+            cookie = self._app_cookie()
+            status, _headers, _body = self._get(
+                '/_app/version', {'Cookie': cookie})
+            self.assertEqual(status, 200)
+        finally:
+            handler_mod.PUBLIC_API_ENABLED = original
+
+    def test_env_probes_return_404(self):
+        for path in ('/.env', '/api/.env', '/.git/config'):
+            with self.assertRaises(urllib.error.HTTPError) as cm:
+                self._get(path)
+            self.assertEqual(cm.exception.code, 404)
+            cm.exception.read()
+
+    def test_pwa_manifest_and_icons(self):
+        status, headers, body = self._get('/manifest.webmanifest')
+        self.assertEqual(status, 200)
+        self.assertIn('application/manifest+json',
+                      headers.get('Content-Type', ''))
+        self.assertIn(b'icon-512.png', body)
+        for icon in ('/icon-192.png', '/icon-512.png'):
+            status, headers, _body = self._get(icon)
+            self.assertEqual(status, 200)
+            self.assertEqual(headers.get('Content-Type'), 'image/png')
+
+    def test_index_loads_minified_assets(self):
+        _status, _headers, body = self._get('/')
+        text = body.decode('utf-8')
+        self.assertIn('app.min.js', text)
+        self.assertIn('js/route.min.js', text)
+        self.assertIn('style.min.css', text)
 
     def test_classify_bot_labels(self):
         from server.handler import _classify_bot

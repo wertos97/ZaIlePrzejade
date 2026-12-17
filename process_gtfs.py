@@ -55,7 +55,7 @@ def haversine(lat1, lon1, lat2, lon2):
 def _load_hash_cache():
     """Load previously stored SHA-256 hashes of verified GTFS ZIPs."""
     try:
-        with open(_HASH_CACHE_PATH, 'r') as f:
+        with open(_HASH_CACHE_PATH, 'r', encoding='utf-8') as f:
             return json.load(f)
     except (OSError, json.JSONDecodeError):
         return {}
@@ -64,7 +64,7 @@ def _load_hash_cache():
 def _save_hash_cache(cache):
     """Persist SHA-256 hashes for future integrity checks."""
     os.makedirs(DATA_DIR, exist_ok=True)
-    with open(_HASH_CACHE_PATH, 'w') as f:
+    with open(_HASH_CACHE_PATH, 'w', encoding='utf-8') as f:
         json.dump(cache, f, indent=2)
 
 
@@ -783,30 +783,30 @@ def main():
             'lon': stop['lon'],
             'mode': stop['mode'],
         })
-    with open(os.path.join(OUTPUT_DIR, 'stops.json'), 'w') as f:
+    with open(os.path.join(OUTPUT_DIR, 'stops.json'), 'w', encoding='utf-8') as f:
         json.dump(stops_list, f, ensure_ascii=False)
     print(f"  Saved stops.json ({len(stops_list)} stops)")
 
     # Save routes
     routes_list = list(routes.values())
-    with open(os.path.join(OUTPUT_DIR, 'routes.json'), 'w') as f:
+    with open(os.path.join(OUTPUT_DIR, 'routes.json'), 'w', encoding='utf-8') as f:
         json.dump(routes_list, f, ensure_ascii=False)
     print(f"  Saved routes.json ({len(routes_list)} routes)")
 
     # Save adjacency list
     adj_serializable = {k: v for k, v in adj.items()}
-    with open(os.path.join(OUTPUT_DIR, 'adjacency.json'), 'w') as f:
+    with open(os.path.join(OUTPUT_DIR, 'adjacency.json'), 'w', encoding='utf-8') as f:
         json.dump(adj_serializable, f, ensure_ascii=False)
     print(f"  Saved adjacency.json ({len(adj_serializable)} nodes)")
 
     # Save route shapes
-    with open(os.path.join(OUTPUT_DIR, 'shapes.json'), 'w') as f:
+    with open(os.path.join(OUTPUT_DIR, 'shapes.json'), 'w', encoding='utf-8') as f:
         json.dump(route_shapes, f, ensure_ascii=False)
     print(f"  Saved shapes.json ({len(route_shapes)} route shapes)")
 
     # Save feed metadata (version, validity period, publisher)
     metadata = read_feed_metadata()
-    with open(os.path.join(OUTPUT_DIR, 'metadata.json'), 'w') as f:
+    with open(os.path.join(OUTPUT_DIR, 'metadata.json'), 'w', encoding='utf-8') as f:
         json.dump(metadata, f, ensure_ascii=False)
     print(f"  Saved metadata.json (version: {metadata.get('version', '') or 'unknown'})")
 

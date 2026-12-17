@@ -105,10 +105,22 @@ Dane GTFS przetwarza `process_gtfs.py` (surowe pliki zip w `data/` → `processe
 | `GET /api/health` · `/api/status` · `/api/version` · `/api/maintenance` · `/api/badge/version` | Kondycja serwera, wersja, tryb serwisowy, badge |
 | `GET /api/tiles/v2/{z}/{x}/{y}.png` | Proxy kafelków mapy (cache po stronie serwera) |
 
+Publiczne API jest featurem kodu i domyślnie działa (`PUBLIC_API_ENABLED=true`). Na konkretnym deploymentcie można ustawić `PUBLIC_API_ENABLED=false` w `server.env`: `/api/*` zwraca wtedy 404 poza `/api/og-image`, `/api/tiles`, `/api/health`, `/api/version`, `/api/badge/version` i `/api/admin/*`, a interfejs korzysta z wewnętrznego `/_app/*` z podpisaną sesją `zip_session`. Oficjalna instancja ma `PUBLIC_API_ENABLED=false`.
+
+## Minifikacja assetów
+
+Źródła JS/CSS są czytelne (`public/app.js`, `public/js/route.js`, `public/style.css`, `public/pages.css`). Strona ładuje pliki `*.min.*`; po zmianie źródeł uruchom:
+
+```bash
+bash minify-assets.sh
+```
+
+Skrypt wymaga Node.js (`npx esbuild`). Minifikacja nie zmienia nazw globalnych funkcji, więc `app.js` i `route.js` nadal współdzielą `escapeHtml`/`createElementFromHtml`.
+
 ## Testy
 
 ```bash
-python3 -m unittest discover -s tests     # 161 testów
+python3 -m unittest discover -s tests     # 172 testów
 ```
 
 W tym `TestExactSearchExactness` — na małym grafie testowym algorytm jest porównywany z metodą, która sprawdza wszystkie możliwe trasy. Wyniki muszą się zgadzać. Testy admina wymagają `init_pathfinding`; część testów pomija się, gdy brak danych GTFS.

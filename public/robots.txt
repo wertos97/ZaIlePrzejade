@@ -1,5 +1,7 @@
 User-agent: *
 Disallow: /api/
+Disallow: /_app/
+Disallow: /panel
 Disallow: /favicon.svg
 Disallow: /logo.svg
 

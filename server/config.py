@@ -28,6 +28,25 @@ RATE_LIMIT_CLEANUP_INTERVAL_SECONDS = 60.0
 RATE_LIMIT_STALE_CUTOFF_MULTIPLIER = 3  # entries older than window * this are stale
 
 # ============================================================
+# Public API / internal app API
+# ============================================================
+# The JSON API is an optional feature. Repo default: enabled (true) so
+# self-hosters get the documented API. The official deployment sets
+# PUBLIC_API_ENABLED=false in server.env; the web UI then uses /_app/*
+# with a signed same-origin session cookie.
+PUBLIC_API_ENABLED = os.environ.get(
+    'PUBLIC_API_ENABLED', 'true').strip().lower() not in (
+        '0', 'false', 'no', 'off')
+APP_SESSION_COOKIE = 'zip_session'
+APP_SESSION_MAX_AGE_SECONDS = 24 * 60 * 60
+APP_FIND_RATE_LIMIT_MAX = 6
+APP_FIND_RATE_LIMIT_WINDOW_SECONDS = 30.0
+APP_COLD_SEARCH_HOUR_MAX = 30
+APP_COLD_SEARCH_HOUR_WINDOW_SECONDS = 3600.0
+APP_COLD_SEARCH_MINUTE_MAX = 20
+APP_COLD_SEARCH_MINUTE_WINDOW_SECONDS = 60.0
+
+# ============================================================
 # Pathfinding / A* Configuration
 # ============================================================
 # A* safety limits
@@ -225,4 +244,4 @@ PRICING_PATH = os.path.join(BASE_DIR, 'pricing.json')
 # ============================================================
 # Application Version
 # ============================================================
-APP_VERSION = "2.6.0"
+APP_VERSION = "2.7.0"

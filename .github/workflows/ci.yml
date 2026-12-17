@@ -1,0 +1,74 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+jobs:
+  tests:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+
+      - name: Install dependencies
+        run: python -m pip install -r requirements.txt
+
+      - name: Download and process GTFS
+        run: python process_gtfs.py --force
+
+      - name: Run tests
+        run: python -m unittest discover -s tests -v
+
+      - name: Smoke test (public API mode)
+        run: |
+          set -e
+          PORT=8099 python server.py > /tmp/mpk-public.log 2>&1 &
+          SERVER_PID=$!
+          trap 'kill $SERVER_PID 2>/dev/null || true' EXIT
+          for i in $(seq 1 40); do
+            if curl -fsS http://127.0.0.1:8099/api/health >/dev/null; then
+              break
+            fi
+            sleep 1
+          done
+          curl -fsS http://127.0.0.1:8099/api/health
+          curl -fsS http://127.0.0.1:8099/api/version
+          curl -fsS http://127.0.0.1:8099/api/stops/search?q=dworzec >/dev/null
+          curl -fsS http://127.0.0.1:8099/o-taryfie -o /tmp/o-taryfie.html
+          curl -fsS http://127.0.0.1:8099/faq -o /tmp/faq.html
+          test -s /tmp/o-taryfie.html
+          test -s /tmp/faq.html
+          kill $SERVER_PID
+          wait $SERVER_PID 2>/dev/null || true
+          trap - EXIT
+
+      - name: Smoke test (API lockdown mode)
+        run: |
+          set -e
+          PUBLIC_API_ENABLED=false PORT=8100 python server.py > /tmp/mpk-private.log 2>&1 &
+          SERVER_PID=$!
+          trap 'kill $SERVER_PID 2>/dev/null || true' EXIT
+          for i in $(seq 1 40); do
+            if curl -fsS http://127.0.0.1:8100/api/health >/dev/null; then
+              break
+            fi
+            sleep 1
+          done
+          test "$(curl -s -o /dev/null -w '%{http_code}' http://127.0.0.1:8100/api/stops)" = "404"
+          test "$(curl -s -o /dev/null -w '%{http_code}' http://127.0.0.1:8100/api/health)" = "200"
+          test "$(curl -s -o /dev/null -w '%{http_code}' http://127.0.0.1:8100/_app/version)" = "401"
+          curl -fsS -c /tmp/mpk-cookies.txt http://127.0.0.1:8100/ -o /dev/null
+          test "$(curl -s -o /dev/null -w '%{http_code}' -b /tmp/mpk-cookies.txt http://127.0.0.1:8100/_app/version)" = "200"
+          curl -fsS -b /tmp/mpk-cookies.txt http://127.0.0.1:8100/_app/version
+          kill $SERVER_PID
+          wait $SERVER_PID 2>/dev/null || true
+          trap - EXIT

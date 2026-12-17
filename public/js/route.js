@@ -8,7 +8,7 @@ const ROUTE_COLORS = [
 
 // escapeHtml / createElementFromHtml are shared with app.js (loaded first).
 
-// One in-flight /api/find-route request at a time. A new search (or
+// One in-flight /_app/find-route request at a time. A new search (or
 // clearing the route) aborts the previous one, and a response is applied
 // only when it belongs to the latest request — a slow pair must never
 // overwrite a newer selection.
@@ -146,7 +146,7 @@ async function findRoute() {
         const fromId = state.fromStop.id;
         const toId = state.toStop.id;
 
-        const url = `/api/find-route?from=${fromId}&to=${toId}`;
+        const url = `/_app/find-route?from=${fromId}&to=${toId}`;
         controller = new AbortController();
         routeFetchController = controller;
         const response = await fetchWithRetry(url, 3, updateLoadingText, controller.signal);
@@ -819,7 +819,7 @@ function buildStepsHtml(result) {
 
 async function loadRouteInfo() {
     try {
-        const response = await fetch('/api/routes');
+        const response = await fetch('/_app/routes');
         const routes = await response.json();
         state.routes = {};
         routes.forEach(r => {

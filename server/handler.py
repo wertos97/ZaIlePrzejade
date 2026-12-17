@@ -4,6 +4,8 @@ Serves static files and provides API endpoints.
 """
 
 import gzip
+import hashlib
+import hmac
 import html
 import json
 import math
@@ -23,6 +25,14 @@ from http.server import SimpleHTTPRequestHandler
 
 from .config import (
     APP_VERSION,
+    APP_FIND_RATE_LIMIT_MAX,
+    APP_FIND_RATE_LIMIT_WINDOW_SECONDS,
+    APP_SESSION_COOKIE,
+    APP_SESSION_MAX_AGE_SECONDS,
+    APP_COLD_SEARCH_HOUR_MAX,
+    APP_COLD_SEARCH_HOUR_WINDOW_SECONDS,
+    APP_COLD_SEARCH_MINUTE_MAX,
+    APP_COLD_SEARCH_MINUTE_WINDOW_SECONDS,
     BLOCKED_PATH_PREFIXES as _BLOCKED_PREFIXES,
     BLOCKED_PATHS as _BLOCKED_PATHS,
     BOT_GENERIC_MARKERS,
@@ -40,6 +50,7 @@ from .config import (
     OG_IMAGE_CACHE_MAX_AGE,
     PATHFINDING_EXECUTOR_WORKERS,
     PATHFINDING_QUEUE_SHED,
+    PUBLIC_API_ENABLED,
     PUBLIC_BASE_URL,
     RATE_LIMIT_CLEANUP_INTERVAL_SECONDS,
     RATE_LIMIT_EXPENSIVE_MAX_REQUESTS as _RATE_LIMIT_EXPENSIVE_MAX,
@@ -337,6 +348,11 @@ _rate_limits_lock = threading.RLock()
 _Rate_limit_cleanup_thread = None
 _Rate_limit_cleanup_stop = threading.Event()
 
+_APP_SESSION_SECRET = secrets.token_bytes(32)
+_cold_search_lock = threading.Lock()
+_cold_search_minute = deque()
+_cold_search_hour = {}
+
 
 def _start_rate_limit_cleanup():
     """Start the background thread for rate limit cleanup."""
@@ -439,9 +455,10 @@ def _get_client_ip(handler):
     return handler.client_address[0] if handler.client_address else 'unknown'
 
 
-def _rate_limit_ok(ip, expensive=False):
+def _rate_limit_ok(ip, expensive=False, limit=None, window=None):
     """Check rate limit. O(1) amortized — cleanup runs in background thread."""
     now = time.time()
+    window = _RATE_LIMIT_WINDOW if window is None else window
 
     with _rate_limits_lock:
         buckets = _rate_limits.get(ip)
@@ -453,16 +470,108 @@ def _rate_limit_ok(ip, expensive=False):
         timestamps = buckets[key]
 
         # Remove expired timestamps (O(1) amortized — each timestamp removed once)
-        while timestamps and timestamps[0] < now - _RATE_LIMIT_WINDOW:
+        while timestamps and timestamps[0] < now - window:
             timestamps.popleft()
 
-        limit = _RATE_LIMIT_EXPENSIVE_MAX if expensive else _RATE_LIMIT_MAX
-        if len(timestamps) >= limit:
+        max_requests = limit if limit is not None else (
+            _RATE_LIMIT_EXPENSIVE_MAX if expensive else _RATE_LIMIT_MAX)
+        if len(timestamps) >= max_requests:
             return False
 
         timestamps.append(now)
 
         return True
+
+
+def _sign_app_session(issued: int, nonce: str) -> str:
+    message = f"{issued}.{nonce}".encode('ascii', 'ignore')
+    return hmac.new(_APP_SESSION_SECRET, message, hashlib.sha256).hexdigest()
+
+
+def _new_app_session_value() -> str:
+    issued = int(time.time())
+    nonce = secrets.token_urlsafe(16)
+    return f"{issued}.{nonce}.{_sign_app_session(issued, nonce)}"
+
+
+def _verify_app_session(value):
+    """Return the session nonce for a valid signed value, else None."""
+    try:
+        issued_s, nonce, signature = str(value).split('.', 2)
+        issued = int(issued_s)
+    except (TypeError, ValueError):
+        return None
+    now = time.time()
+    if issued > now + 60 or now - issued > APP_SESSION_MAX_AGE_SECONDS:
+        return None
+    expected = _sign_app_session(issued, nonce)
+    if not secrets.compare_digest(signature, expected):
+        return None
+    return nonce
+
+
+def _app_session_nonce(handler):
+    """Session nonce from the zip_session cookie, or None."""
+    cookies = _request_cookies(handler)
+    value = cookies.get(APP_SESSION_COOKIE)
+    return _verify_app_session(value) if value else None
+
+
+def _app_session_cookie_header(handler) -> str:
+    value = _new_app_session_value()
+    host = (handler.headers.get('Host', '') or '').split(':')[0].lower()
+    secure = host not in ('127.0.0.1', 'localhost', '::1', '[::1]')
+    header = (
+        f"{APP_SESSION_COOKIE}={value}; Path=/; HttpOnly; SameSite=Lax; "
+        f"Max-Age={APP_SESSION_MAX_AGE_SECONDS}")
+    if secure:
+        header += '; Secure'
+    return header
+
+
+def _allow_cold_search(session_nonce, client_ip):
+    """Check global/per-session cold-search budgets for /_app/find-route.
+
+    Returns (allowed, reason) where reason is 'minute' or 'hour'. Cached
+    routes bypass this function entirely (see _handle_find_route).
+    """
+    now = time.time()
+    with _cold_search_lock:
+        while (_cold_search_minute and
+               _cold_search_minute[0] <
+               now - APP_COLD_SEARCH_MINUTE_WINDOW_SECONDS):
+            _cold_search_minute.popleft()
+        if len(_cold_search_minute) >= APP_COLD_SEARCH_MINUTE_MAX:
+            return False, 'minute'
+
+        keys = []
+        if session_nonce:
+            keys.append('sess:' + session_nonce)
+        keys.append('ip:' + str(client_ip))
+        for key in keys:
+            bucket = _cold_search_hour.get(key)
+            if not bucket:
+                continue
+            while (bucket and bucket[0] <
+                   now - APP_COLD_SEARCH_HOUR_WINDOW_SECONDS):
+                bucket.popleft()
+            if len(bucket) >= APP_COLD_SEARCH_HOUR_MAX:
+                return False, 'hour'
+
+        _cold_search_minute.append(now)
+        for key in keys:
+            bucket = _cold_search_hour.get(key)
+            if bucket is None:
+                bucket = deque()
+                _cold_search_hour[key] = bucket
+            bucket.append(now)
+
+        if len(_cold_search_hour) > 4096:
+            cutoff = now - APP_COLD_SEARCH_HOUR_WINDOW_SECONDS
+            for key in [k for k, q in _cold_search_hour.items()
+                        if not q or q[-1] < cutoff]:
+                _cold_search_hour.pop(key, None)
+        return True, ''
 
 
 # ============================================================
@@ -583,6 +692,25 @@ def _start_gtfs_scheduler():
 _TILE_RE = re.compile(
     r'^/api/tiles/%s/(\d{1,2})/(\d{1,7})/(\d{1,7})(@2x)?\.png$'
     % re.escape(TILE_CACHE_VERSION))
+
+# Public operational endpoints that stay available even when the public JSON
+# API feature is disabled: social cards, map tiles, health/version monitoring
+# (autoupdate/README badge), and the password-protected admin panel.
+_PUBLIC_API_EXACT = frozenset({
+    '/api/og-image', '/api/health', '/api/version', '/api/badge/version',
+})
+_APP_API_PATHS = frozenset({
+    '/api/maintenance', '/api/health', '/api/data-info', '/api/version',
+    '/api/pricing', '/api/status', '/api/stops', '/api/stops/search',
+    '/api/stop-platforms', '/api/find-route', '/api/cost', '/api/shapes',
+    '/api/routes', '/api/stop',
+})
+
+
+def _is_public_api_exception(path):
+    return (path in _PUBLIC_API_EXACT
+            or path.startswith('/api/tiles/')
+            or path.startswith('/api/admin/'))
 
 
 def _tile_cache_root():
@@ -722,7 +850,7 @@ def _build_stops_json():
             'lat': round(g['lat'], 6),
             'lon': round(g['lon'], 6),
             'modes': g['modes'],
-            'platform_count': len(g['platforms']),
+            'platform_count': g.get('platform_count', len(g['platforms'])),
         })
     _cached_stops_json = json.dumps(result, ensure_ascii=False).encode('utf-8')
     _cached_stops_json_gz = gzip.compress(_cached_stops_json, compresslevel=6)
@@ -941,7 +1069,7 @@ def _render_content_page(page_path, md_text):
     <meta property="og:site_name" content="Za Ile Przejadę?">
     <meta name="theme-color" content="#1a5276">
     <link rel="icon" type="image/svg+xml" href="/favicon.svg">
-    <link rel="stylesheet" href="/pages.css?v={APP_VERSION}">
+    <link rel="stylesheet" href="/pages.min.css?v={APP_VERSION}">
 {json_ld}</head>
 <body class="content-page">
     <header class="site-header">
@@ -1025,11 +1153,25 @@ class MPKRequestHandler(SimpleHTTPRequestHandler):
         if not getattr(self, '_head_only', False):
             self.wfile.write(body)
 
+    def _send_rate_limited(self, retry_after='3'):
+        self.send_response(429)
+        self.send_header('Retry-After', str(retry_after))
+        self.send_header('Content-Type', 'application/json; charset=utf-8')
+        body = '{"error":"Zbyt wiele zapytan. Sprobuj ponownie za chwile."}'.encode()
+        self.send_header('Content-Length', str(len(body)))
+        self.send_header('Cache-Control', 'no-store')
+        self.end_headers()
+        self._send_body(body)
+
     def do_GET(self):
         self._close_on_body()
         parsed = urllib.parse.urlparse(self.path)
         path = parsed.path
         query = urllib.parse.parse_qs(parsed.query)
+
+        if path.startswith('/_app/'):
+            self.handle_app_api(path, query)
+            return
 
         if path.startswith('/api/'):
             self.handle_api(path, query)
@@ -1074,6 +1216,7 @@ class MPKRequestHandler(SimpleHTTPRequestHandler):
             self.send_header('Content-Length', str(len(body)))
             self.send_header('Cache-Control', 'no-store')
             self.send_header('X-Robots-Tag', 'noindex, nofollow')
+            self.send_header('Set-Cookie', _app_session_cookie_header(self))
             self.end_headers()
             self._send_body(body)
             return
@@ -1130,7 +1273,7 @@ class MPKRequestHandler(SimpleHTTPRequestHandler):
         # Static assets: serve directly with long-lived caching. Versioned
         # URLs (?v=...) are immutable (cache for a year); unversioned assets
         # get 1 hour — enough to cut repeat page-load traffic.
-        if path.endswith(('.js', '.css', '.svg', '.png', '.ico')):
+        if path.endswith(('.js', '.css', '.svg', '.png', '.ico', '.webmanifest')):
             try:
                 with open(file_path, 'rb') as f:
                     body = f.read()
@@ -1177,6 +1320,7 @@ class MPKRequestHandler(SimpleHTTPRequestHandler):
                 self.send_header('Content-Type', 'text/html; charset=utf-8')
                 self.send_header('Content-Length', str(len(body)))
                 self.send_header('Cache-Control', 'no-cache, no-store, must-revalidate')
+                self.send_header('Set-Cookie', _app_session_cookie_header(self))
                 self.end_headers()
                 self._send_body(body)
                 return
@@ -1557,9 +1701,42 @@ class MPKRequestHandler(SimpleHTTPRequestHandler):
     # ------------------------------------------------------------
     # API routing
     # ------------------------------------------------------------
-    def handle_api(self, path, query):
-        """Handle API requests."""
+    def handle_app_api(self, path, query):
+        """Internal app API (/_app/*). Requires the signed zip_session cookie."""
+        suffix = path[len('/_app/'):] if path.startswith('/_app/') else ''
+        internal_path = '/api/' + suffix
+        if internal_path not in _APP_API_PATHS:
+            self.send_error_page(404)
+            return
+        nonce = _app_session_nonce(self)
+        if not nonce:
+            self.serve_json({'error': 'Session required'}, status=401)
+            return
+        self._app_session_nonce = nonce
+        self._app_internal = True
+        if internal_path == '/api/find-route':
+            client_ip = _get_client_ip(self)
+            if not _rate_limit_ok(
+                    'app-sess:' + nonce, expensive=True,
+                    limit=APP_FIND_RATE_LIMIT_MAX,
+                    window=APP_FIND_RATE_LIMIT_WINDOW_SECONDS):
+                self._send_rate_limited('3')
+                return
+            if not _rate_limit_ok(
+                    'app-ip:' + client_ip, expensive=True,
+                    limit=APP_FIND_RATE_LIMIT_MAX,
+                    window=APP_FIND_RATE_LIMIT_WINDOW_SECONDS):
+                self._send_rate_limited('3')
+                return
+        self.handle_api(internal_path, query, internal=True)
+
+    def handle_api(self, path, query, internal=False):
+        """Handle API requests (public /api/* feature or internal /_app/*)."""
         try:
+            if (not internal and not PUBLIC_API_ENABLED
+                    and not _is_public_api_exception(path)):
+                self.send_error_page(404)
+                return
             # --- Panel admina (VPS-only; bez pliku hasła: 404) ---
             if path.startswith('/api/admin/'):
                 if not admin_stats.enabled():
@@ -1572,17 +1749,10 @@ class MPKRequestHandler(SimpleHTTPRequestHandler):
             # 429 a page load — a burst on a shared IP would blank the map.
             expensive = path in ('/api/find-route', '/api/og-image',
                                  '/api/admin/login')
-            if expensive:
+            if not internal and expensive:
                 client_ip = _get_client_ip(self)
                 if not _rate_limit_ok(client_ip, expensive=True):
-                    self.send_response(429)
-                    self.send_header('Retry-After', '3')
-                    self.send_header('Content-Type', 'application/json; charset=utf-8')
-                    body = '{"error":"Zbyt wiele zapytan. Sprobuj ponownie za chwile."}'.encode()
-                    self.send_header('Content-Length', str(len(body)))
-                    self.send_header('Cache-Control', 'no-store')
-                    self.end_headers()
-                    self._send_body(body)
+                    self._send_rate_limited('3')
                     return
 
             if path == '/api/stops':
@@ -1725,7 +1895,7 @@ class MPKRequestHandler(SimpleHTTPRequestHandler):
                             'lat': round(g['lat'], 6),
                             'lon': round(g['lon'], 6),
                             'modes': g['modes'],
-                            'platform_count': len(g['platforms']),
+                            'platform_count': g.get('platform_count', len(g['platforms'])),
                         })
                 if results:
                     break
@@ -1743,7 +1913,7 @@ class MPKRequestHandler(SimpleHTTPRequestHandler):
                                 'lat': round(g['lat'], 6),
                                 'lon': round(g['lon'], 6),
                                 'modes': g['modes'],
-                                'platform_count': len(g['platforms']),
+                                'platform_count': g.get('platform_count', len(g['platforms'])),
                             })
         self.serve_json(results[:SEARCH_MAX_RESULTS])
 
@@ -1864,6 +2034,23 @@ class MPKRequestHandler(SimpleHTTPRequestHandler):
                 from_stop, to_stop, convenient_result, cheap_result,
                 short_result, _cache_ms, _is_op)
             return
+
+        if getattr(self, '_app_internal', False):
+            allowed, reason = _allow_cold_search(
+                getattr(self, '_app_session_nonce', None),
+                _get_client_ip(self))
+            if not allowed:
+                if reason == 'minute':
+                    self.serve_json({
+                        'error': 'Serwer jest chwilowo przeciążony. '
+                                 'Spróbuj ponownie za chwilę.',
+                    }, status=503, retry_after='10')
+                else:
+                    self.serve_json({
+                        'error': 'Limit wyszukiwań na godzinę został '
+                                 'wyczerpany. Spróbuj ponownie później.',
+                    }, status=429, retry_after='300')
+                return
 
         _search_t0 = time.monotonic()
         result = run_pathfinding_with_timeout(
