@@ -791,6 +791,177 @@ def _rewrite_og_meta(page_html, values):
     return _OG_META_RE.sub(_sub, page_html)
 
 
+
+# ============================================================
+# Indexable content pages (SEO)
+# ============================================================
+# The same markdown files as the modals (info/warning/privacy/author)
+# plus FAQ rendered server-side to real HTML, so crawlers and AI agents
+# can read the content without executing JS.
+_CONTENT_PAGES = {
+    '/o-taryfie': {
+        'file': 'info.md',
+        'title': 'Taryfa odległościowa w Krakowie: cennik i zasady',
+        'description': 'Taryfa odległościowa w Krakowie: cennik 4 zł / 2 zł do 3,5 km, +0,50 zł za 500 m, limit 20 zł na dobę. Planowany start 1 kwietnia 2027 r. Sprawdź zasady i najważniejsze daty.',
+        'heading': 'O taryfie odległościowej',
+    },
+    '/faq': {
+        'file': 'faq.md',
+        'title': 'Najczęstsze pytania o taryfę odległościową w Krakowie',
+        'description': 'Najczęstsze pytania o taryfę odległościową w Krakowie: start, cennik, odległość A→B, przesiadki, aplikacje mobilne i bilety czasowe.',
+        'heading': 'Najczęściej zadawane pytania',
+    },
+    '/autor': {
+        'file': 'author.md',
+        'title': 'O autorze',
+        'description': 'O projekcie Za Ile Przejadę?: niezależny kalkulator taryfy odległościowej w Krakowie oparty na danych GTFS ZTP.',
+        'heading': 'O autorze',
+    },
+    '/prywatnosc': {
+        'file': 'privacy.md',
+        'title': 'Prywatność',
+        'description': 'Zasady prywatności kalkulatora Za Ile Przejadę?: bez kont, reklam i analityki. Statystyki liczymy na solonym skrócie adresu IP, a mapę serwujemy z własnego serwera.',
+        'heading': 'Prywatność',
+    },
+}
+
+
+def _md_inline(text):
+    """Escape and apply the inline markdown subset used by public/*.md."""
+    text = html.escape(text)
+    text = re.sub(r'\[([^\]]+)\]\(([^)]+)\)',
+                  r'<a href="\2" rel="noopener">\1</a>', text)
+    text = re.sub(r'\*\*(.+?)\*\*', r'<strong>\1</strong>', text)
+    text = re.sub(r'(?<!\*)\*(?!\*)(.+?)(?<!\*)\*(?!\*)', r'<em>\1</em>', text)
+    return text
+
+
+def _markdown_to_html(md_text):
+    """Minimal renderer for the app's own content markdown (headings,
+    lists, bold/italic, links, quotes, rules). Keeps the markdown files
+    as the single source for modals and the indexable HTML pages."""
+    out = []
+    in_list = False
+    for raw_line in md_text.splitlines():
+        line = raw_line.rstrip()
+        stripped = line.strip()
+        if stripped.startswith('- '):
+            if not in_list:
+                out.append('<ul>')
+                in_list = True
+            out.append('<li>' + _md_inline(stripped[2:]) + '</li>')
+            continue
+        if in_list:
+            out.append('</ul>')
+            in_list = False
+        if not stripped:
+            continue
+        if stripped.startswith('### '):
+            out.append('<h3>' + _md_inline(stripped[4:]) + '</h3>')
+        elif stripped.startswith('## '):
+            out.append('<h2>' + _md_inline(stripped[3:]) + '</h2>')
+        elif stripped.startswith('# '):
+            out.append('<h1>' + _md_inline(stripped[2:]) + '</h1>')
+        elif stripped == '---':
+            out.append('<hr>')
+        elif stripped.startswith('> '):
+            out.append('<blockquote>' + _md_inline(stripped[2:]) + '</blockquote>')
+        else:
+            out.append('<p>' + _md_inline(stripped) + '</p>')
+    if in_list:
+        out.append('</ul>')
+    return '\n'.join(out)
+
+
+def _md_plain(text):
+    """Plain text from markdown for JSON-LD answer strings."""
+    text = re.sub(r'\[([^\]]+)\]\(([^)]+)\)', r'\1', text)
+    return text.replace('**', '').replace('*', '').strip()
+
+
+def _faq_json_ld(md_text):
+    """FAQPage JSON-LD from a markdown file: '## Question' + answer lines."""
+    items = []
+    question = None
+    answer_lines = []
+    for raw_line in md_text.splitlines():
+        line = raw_line.strip()
+        if line.startswith('## '):
+            if question and answer_lines:
+                items.append((question, ' '.join(answer_lines)))
+            question = _md_plain(line[3:])
+            answer_lines = []
+        elif question is not None and line and not line.startswith('# '):
+            answer_lines.append(_md_plain(line))
+    if question and answer_lines:
+        items.append((question, ' '.join(answer_lines)))
+    if not items:
+        return ''
+    data_obj = {
+        '@context': 'https://schema.org',
+        '@type': 'FAQPage',
+        'mainEntity': [
+            {'@type': 'Question', 'name': q,
+             'acceptedAnswer': {'@type': 'Answer', 'text': a}}
+            for q, a in items
+        ],
+    }
+    return json.dumps(data_obj, ensure_ascii=False).replace('</', '<\\/')
+
+
+def _render_content_page(page_path, md_text):
+    spec = _CONTENT_PAGES[page_path]
+    canonical = PUBLIC_BASE_URL + page_path
+    title_full = spec['title'] + ' | Za Ile Przejadę?'
+    body_html = _markdown_to_html(md_text)
+    json_ld = ''
+    if page_path == '/faq':
+        faq = _faq_json_ld(md_text)
+        if faq:
+            json_ld = f'    <script type="application/ld+json">{faq}</script>\n'
+    nav_parts = []
+    for p, label in (('/o-taryfie', 'O taryfie'), ('/faq', 'FAQ'),
+                     ('/prywatnosc', 'Prywatność'), ('/autor', 'Autor')):
+        cur = ' aria-current="page"' if p == page_path else ''
+        nav_parts.append(f'<a href="{p}"{cur}>{label}</a>')
+    nav = ''.join(nav_parts)
+    return f'''<!DOCTYPE html>
+<html lang="pl">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>{html.escape(title_full)}</title>
+    <meta name="description" content="{html.escape(spec['description'])}">
+    <link rel="canonical" href="{html.escape(canonical)}">
+    <meta property="og:title" content="{html.escape(title_full)}">
+    <meta property="og:description" content="{html.escape(spec['description'])}">
+    <meta property="og:type" content="article">
+    <meta property="og:url" content="{html.escape(canonical)}">
+    <meta property="og:image" content="{html.escape(PUBLIC_BASE_URL)}/og-image.png?v={APP_VERSION}">
+    <meta property="og:site_name" content="Za Ile Przejadę?">
+    <meta name="theme-color" content="#1a5276">
+    <link rel="icon" type="image/svg+xml" href="/favicon.svg">
+    <link rel="stylesheet" href="/pages.css?v={APP_VERSION}">
+{json_ld}</head>
+<body class="content-page">
+    <header class="site-header">
+        <a class="brand" href="/"><img src="/logo.svg" alt="" width="36" height="36"><span>Za Ile Przejadę?</span></a>
+        <nav class="site-nav" aria-label="Nawigacja">{nav}</nav>
+    </header>
+    <main class="content">
+        <article class="prose">
+{body_html}
+        </article>
+        <p class="back-link"><a href="/">← Wróć do kalkulatora</a></p>
+    </main>
+    <footer class="site-footer">
+        <span>Niezależny kalkulator. Nie jest oficjalnym narzędziem ZTP, MPK ani mKraków.</span>
+    </footer>
+</body>
+</html>
+'''
+
+
 class MPKRequestHandler(SimpleHTTPRequestHandler):
     """Custom request handler for MPK Kraków app."""
 
@@ -872,6 +1043,12 @@ class MPKRequestHandler(SimpleHTTPRequestHandler):
 
         if path in BLOCKED_PATHS or any(path.startswith(p) for p in BLOCKED_PREFIXES):
             self.send_error_page(404)
+            return
+
+        # Indexable content pages (SEO): markdown rendered to real HTML.
+        content_path = path.rstrip('/') or '/'
+        if content_path in _CONTENT_PAGES:
+            self._serve_content_page(content_path)
             return
 
         # Panel admina: istnieje tylko gdy na tej maszynie ustawiono hasło
@@ -1027,6 +1204,23 @@ class MPKRequestHandler(SimpleHTTPRequestHandler):
                 return
 
         super().do_GET()
+
+    def _serve_content_page(self, page_path):
+        spec = _CONTENT_PAGES[page_path]
+        file_path = os.path.join(PUBLIC_DIR, spec['file'])
+        try:
+            with open(file_path, 'r', encoding='utf-8') as f:
+                md_text = _render_md_placeholders(f.read())
+        except OSError:
+            self.send_error_page(404)
+            return
+        body = _render_content_page(page_path, md_text).encode('utf-8')
+        self.send_response(200)
+        self.send_header('Content-Type', 'text/html; charset=utf-8')
+        self.send_header('Content-Length', str(len(body)))
+        self.send_header('Cache-Control', 'public, max-age=300')
+        self.end_headers()
+        self._send_body(body)
 
     def serve_modified_html(self, from_stop, to_stop, mode):
         """Serve HTML with modified OG tags for crawlers."""
@@ -1701,8 +1895,8 @@ class MPKRequestHandler(SimpleHTTPRequestHandler):
             global _route_busy
             _route_busy += 1
             self.serve_json(
-                {'error': 'Serwer jest chwilowo przeciążony — '
-                          'spróbuj ponownie za chwilę.'},
+                {'error': 'Serwer jest chwilowo przeciążony. '
+                          'Spróbuj ponownie za chwilę.'},
                 status=503, retry_after=8)
             return
         if is_pair:

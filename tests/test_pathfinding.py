@@ -839,6 +839,78 @@ class TestExactSearchExactness(unittest.TestCase):
             self._raw_fare(conv) + 2.0 * len(conv['segments']), 30.0,
             places=6)
 
+    def test_group_with_disconnected_platforms_uses_all_platforms(self):
+        """Every platform of a group must be considered (regression: the
+        old 2-platform cap dropped whole walk components/lines at stops
+        such as Giedroycia or Libertów Góra Libertowska)."""
+        pf = self.pf
+        coords = {
+            'p1': (50.0000, 19.9000),
+            'p2': (50.0200, 19.9000),
+            'p3': (50.0400, 19.9000),
+            'd':  (50.0600, 19.9000),
+        }
+
+        def edge(to, route):
+            return {'to': to, 'route_id': route, 'distance': 2.2,
+                    'time': 300, 'mode': 'bus', 'headsign': 'Test'}
+
+        pf.adjacency = {
+            'p3': [edge('d', 'L3')],
+            'd':  [edge('p3', 'L3')],
+        }
+        pf.route_shapes = {}
+        pf.routes_by_id = {}
+        pf.stop_pair_routes = {}
+        pf.stop_coords = dict(coords)
+        pf.stops_by_id = {
+            sid: {'id': sid, 'name': sid, 'lat': lat, 'lon': lon,
+                  'code': '', 'mode': 'bus'}
+            for sid, (lat, lon) in coords.items()}
+        pf.stops_grouped = {
+            'grp_origin_test': {
+                'id': 'grp_origin_test', 'name': 'Origin test',
+                'lat': 50.0200, 'lon': 19.9000, 'modes': ['bus'],
+                'platforms': [
+                    {'id': 'p1', 'code': 'T-01', 'lat': coords['p1'][0],
+                     'lon': coords['p1'][1], 'mode': 'bus'},
+                    {'id': 'p2', 'code': 'T-02', 'lat': coords['p2'][0],
+                     'lon': coords['p2'][1], 'mode': 'bus'},
+                    {'id': 'p3', 'code': 'T-03', 'lat': coords['p3'][0],
+                     'lon': coords['p3'][1], 'mode': 'bus'},
+                ],
+            },
+            'grp_dest_test': {
+                'id': 'grp_dest_test', 'name': 'Dest test',
+                'lat': coords['d'][0], 'lon': coords['d'][1],
+                'modes': ['bus'],
+                'platforms': [
+                    {'id': 'd', 'code': 'D-01', 'lat': coords['d'][0],
+                     'lon': coords['d'][1], 'mode': 'bus'},
+                ],
+            },
+        }
+        pf.stop_to_group = {'p1': 'grp_origin_test', 'p2': 'grp_origin_test',
+                            'p3': 'grp_origin_test', 'd': 'grp_dest_test'}
+        pf._rebuild_line_index()
+        pf._find_cache.clear()
+        pf._find_cache_bytes = 0
+
+        saved_conn = pf._sqlite_conn
+        pf._sqlite_conn = None  # do not pollute the on-disk cache in tests
+        try:
+            pair = pf._compute_route_internal(
+                ('test_all_platforms', 'grp_origin_test', 'grp_dest_test',
+                 'both', pf._feed_version),
+                'grp_origin_test', 'grp_dest_test')
+        finally:
+            pf._sqlite_conn = saved_conn
+
+        convenient_pair, cheap_pair = pair
+        self.assertIsNotNone(cheap_pair[0], cheap_pair[1])
+        self.assertIsNotNone(convenient_pair[0], convenient_pair[1])
+        self.assertEqual(cheap_pair[0]['segments'][0]['route_id'], 'L3')
+
 
 if __name__ == '__main__':
     unittest.main()

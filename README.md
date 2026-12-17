@@ -14,7 +14,7 @@
   <a href="https://zaileprzeja.de"><strong>🌐 zaileprzeja.de</strong></a>
 </p>
 
-Kalkulator **planowanej, opcjonalnej taryfy odległościowej** w Krakowie (2027). Taryfa ma działać **obok** obecnych biletów czasowych, jednorazowych i okresowych — pasażer sam wybiera sposób rozliczenia. Start jest **planowany na 4 stycznia 2027 r.**, ale przetarg na system nie jest formalnie zakończony (odwołanie do KIO), więc termin może się przesunąć.
+Kalkulator **opcjonalnej taryfy odległościowej** w Krakowie (planowany start **1 kwietnia 2027 r.**). Taryfa ma działać **obok** obecnych biletów czasowych, jednorazowych i okresowych — pasażer sam wybiera sposób rozliczenia. Umowę na system ZTP podpisał 11 grudnia 2026 r.; harmonogram jest napięty, więc termin może się jeszcze przesunąć.
 
 Aplikacja pokazuje połączenia pomiędzy dwoma wybranymi przystankami w **trzech wariantach**:
 
@@ -24,15 +24,16 @@ Aplikacja pokazuje połączenia pomiędzy dwoma wybranymi przystankami w **trzec
 
 ## Status taryfy i źródła
 
-- **17.12.2025** — Rada Miasta Krakowa przyjęła uchwałę; **2.03.2026** weszły nowe ceny klasyczne, a przepisy taryfy odległościowej mają wejść **4.01.2027** (Zarządzenie nr 425/2026 Prezydenta Miasta Krakowa).
+- **17.12.2025** — Rada Miasta Krakowa przyjęła uchwałę wprowadzającą bilety odcinkowe (taryfę odległościową); **2.03.2026** weszły nowe ceny klasycznych biletów (Zarządzenie nr 425/2026).
 - **23.07.2026** — ZTP ogłosił przetarg na system. Cennik: **4 zł / 2 zł** (ulgowy) do 3,5 km, **+0,50 zł / +0,25 zł** za każde rozpoczęte 500 m, maks. **9 zł / 4,50 zł** za przejazd, limit **20 zł / 10 zł** w 24 h. Taryfa jest opcjonalna; system ma działać m.in. w mKraków; przesiadki mają być uwzględnione w kolejnym etapie.
-- **11.09.2026** — ZTP wybrał Mera-Serwis SGL; **21.09.2026** Beesset wniósł odwołanie do KIO (sprawa **4697/26**, rozprawa 14.10.2026). Na 19.10.2026 nie było publicznego rozstrzygnięcia; ostatnie komunikaty nie potwierdzają podpisania umowy. **Start w styczniu 2027 r. nie jest pewny.**
-- **Oficjalny dystans jest liczony w linii prostej między początkiem a końcem podróży (A→B)**, a nie wzdłuż trasy (tabela w załączniku do uchwały/Zarządzenia 425/2026). Cena między tymi samymi przystankami ma być stała, niezależnie od objazdu czy korków.
+- **11.09.2026** — ZTP wybrał Mera-Serwis SGL; **21.09.2026** Beesset wniósł odwołanie do KIO (sprawa **4697/26**). **14.10.2026** KIO uwzględniło odwołanie i nakazało ponowną ocenę ofert; po drugim odwołaniu **11.12.2026** ZTP podpisał umowę z Mera-Serwis SGL.
+- **17.12.2026** — oficjalny komunikat miasta: **taryfa odległościowa od 1 kwietnia 2027 r.** (mKraków oraz inne aplikacje po umowie z ZTP). Od **4.01.2027** bilety 20- i 40-minutowe zastępują 15- i 30-minutowe (ceny bez zmian), od **1.09.2027** tańsze wybrane bilety okresowe.
+- **Oficjalny dystans jest liczony w linii prostej między początkiem a końcem podróży (A→B)**, a nie wzdłuż trasy (tabela w załączniku do uchwały). Cena między tymi samymi przystankami ma być stała, niezależnie od objazdu czy korków.
 - **Kalkulator liczy dystans tak jak oficjalna taryfa — A→B w linii prostej.** Dla każdego przejazdu bierze odległość między przystankiem wsiadania i wysiadania, więc cena nie zależy od objazdu. Dystans wzdłuż trasy GTFS (`shape_dist_traveled`) pokazujemy osobno jako informację. To nadal model — oficjalny system może zaokrąglać odległość inaczej.
-- **Przesiadki:** przez pierwsze około **6 miesięcy** od wdrożenia podstawowej wersji każdy pojazd to osobny, płatny przejazd. Później ma pojawić się łączenie przejazdów; szczegóły (czas, odległość, powrót) nie są opublikowane. Aplikacja pokazuje wyłącznie **aktualny, pierwszy etap** — nie spekuluje, jak będzie wyglądać przyszłe łączenie przesiadek.
+- **Przesiadki:** w pierwszym etapie (od 1.04.2027) każdy pojazd to osobny, płatny przejazd. Łączenie przesiadek ma pojawić się w kolejnym etapie — według ZTP do pięciu miesięcy od odbioru drugiego etapu systemu (możliwe, że wcześniej); szczegóły (czas, odległość, powrót) nie są opublikowane. Aplikacja pokazuje wyłącznie **aktualny, pierwszy etap** — nie spekuluje, jak będzie wyglądać przyszłe łączenie przesiadek.
 - **Kanał:** oficjalna taryfa ma działać **wyłącznie przez aplikacje mobilne** (mKraków lub inne po umowie z ZTP). Pasażer podaje numer pojazdu, rozpoczyna i kończy przejazd; przy kontroli pokazuje kod QR; zapomnienie zakończenia może oznaczać opłatę do końca linii.
 
-Źródła: [ZTP, 23.07.2026](https://ztp.krakow.pl/wszystkie-aktualnosci/kmk/ogloszenie-przetargu-na-wprowadzenie-odleglosciowej-taryfy-biletowej.html), [ZTP, 23.09.2026](https://ztp.krakow.pl/wszystkie-aktualnosci/kmk/taryfa-odleglosciowa-w-kmk-wybrano-wykonawce-wplynelo-odwolanie-do-kio.html), [Miasto Kraków, 2.02.2026](https://krakow.pl/aktualnosci/301273,1912,komunikat,od_2_marca_nowe_ceny_biletow_komunikacji_miejskiej_w_krakowie.html), [Miasto Kraków, 28.09.2026](https://krakow.pl/aktualnosci/338735,1912,komunikat,taryfa_odleglosciowa_w_kmk__po_wyborze_wykonawcy_wplynelo_odwolanie_do_kio.html), [Głos24, 19.10.2026](https://glos24.pl/bilet-za-kilometry-w-krakowie-ztp-wyjasnia-jak-to-ma-dzialac), [TransInfo, 14.09.2026](https://transinfo.pl/infotrans/mera-bierze-kolejny-kontrakt-w-krakowie-i-za-prawie-6-mln-zl-zrobi-taryfe-odleglosciowa/), [Zarządzenie 425/2026](https://www.kk.krakow.pl/aktyprawne/taryfa-biletowa/download,43.html).
+Źródła: [Miasto Kraków, 17.12.2026](https://krakow.pl/aktualnosci/350416,1912,komunikat,zmiany_w_kmk_w_2027_roku___tansze_bilety_i_nowa_taryfa.html), [ZTP, 23.07.2026](https://ztp.krakow.pl/wszystkie-aktualnosci/kmk/ogloszenie-przetargu-na-wprowadzenie-odleglosciowej-taryfy-biletowej.html), [ZTP — wybór wykonawcy i umowa 11.12.2026](https://ztp.krakow.pl/wszystkie-aktualnosci/kmk/taryfa-odleglosciowa-w-kmk-wybrano-wykonawce-wplynelo-odwolanie-do-kio.html), [LoveKraków, 16.12.2026](https://lovekrakow.pl/zielone-swiatlo-dla-nowego-sposobu-placenia-za-bilet-jest-umowa-padaja-daty), [Głos24, 19.10.2026](https://glos24.pl/bilet-za-kilometry-w-krakowie-ztp-wyjasnia-jak-to-ma-dzialac), [Uchwała RMK — bilety odcinkowe](https://www.kk.krakow.pl/aktyprawne/taryfa-biletowa/download,43.html).
 
 ## OG Image dla sociali
 
@@ -107,7 +108,7 @@ Dane GTFS przetwarza `process_gtfs.py` (surowe pliki zip w `data/` → `processe
 ## Testy
 
 ```bash
-python3 -m unittest discover -s tests     # 158 testów
+python3 -m unittest discover -s tests     # 161 testów
 ```
 
 W tym `TestExactSearchExactness` — na małym grafie testowym algorytm jest porównywany z metodą, która sprawdza wszystkie możliwe trasy. Wyniki muszą się zgadzać. Testy admina wymagają `init_pathfinding`; część testów pomija się, gdy brak danych GTFS.

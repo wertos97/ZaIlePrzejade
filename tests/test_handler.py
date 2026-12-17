@@ -133,6 +133,46 @@ class TestHandlerEndpoints(unittest.TestCase):
             self.assertEqual(body, b'')
             self.assertEqual(headers.get('ETag'), etag)
 
+    def test_content_pages_are_indexable_html(self):
+        """SEO pages render the markdown as real HTML with canonical URLs,
+        FAQ structured data, and links from the main page + sitemap."""
+        for path, needle in (
+            ('/o-taryfie', '1 kwietnia 2027'),
+            ('/faq', 'Najczęściej zadawane pytania'),
+            ('/autor', 'O autorze'),
+            ('/prywatnosc', 'Prywatność'),
+        ):
+            status, headers, body = self._get(path)
+            self.assertEqual(status, 200)
+            self.assertIn('text/html', headers.get('Content-Type', ''))
+            text = body.decode('utf-8')
+            self.assertIn(needle, text)
+            self.assertIn(
+                f'<link rel="canonical" href="https://zaileprzeja.de{path}">',
+                text)
+            self.assertIn('/pages.css', text)
+            self.assertIn('<nav class="site-nav"', text)
+        # Trailing slash works too.
+        status, _, body = self._get('/o-taryfie/')
+        self.assertEqual(status, 200)
+        self.assertIn('1 kwietnia 2027', body.decode('utf-8'))
+
+        _, _, faq = self._get('/faq')
+        faq_text = faq.decode('utf-8')
+        self.assertIn('"@type": "FAQPage"', faq_text)
+        self.assertIn('"@type": "Question"', faq_text)
+
+        _, _, home = self._get('/')
+        home_text = home.decode('utf-8')
+        for path in ('/o-taryfie', '/faq', '/prywatnosc', '/autor'):
+            self.assertIn(f'href="{path}"', home_text)
+        self.assertIn('1 kwietnia 2027', home_text)
+
+        _, _, sitemap = self._get('/sitemap.xml')
+        sitemap_text = sitemap.decode('utf-8')
+        for path in ('/o-taryfie', '/faq', '/prywatnosc', '/autor'):
+            self.assertIn(f'https://zaileprzeja.de{path}<', sitemap_text)
+
     def test_http11_keep_alive(self):
         """Cloudflare can reuse one origin connection for several requests."""
         import http.client
@@ -166,6 +206,7 @@ class TestHandlerEndpoints(unittest.TestCase):
         finally:
             conn.close()
 
+    @unittest.skipIf(os.name == 'nt', 'Windows raises ConnectionAbortedError when the server closes a socket with an unread body')
     def test_get_with_body_closes_keep_alive_connection(self):
         """GET bodies are ignored by the handler, so the socket must close."""
         import http.client

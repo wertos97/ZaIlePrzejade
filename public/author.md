@@ -1,12 +1,12 @@
-# ✍️ O autorze
+# O autorze
 
-Cześć, jestem wertos97. Ten kalkulator powstał z ciekawości, jak w praktyce może wyglądać planowana taryfa odległościowa w Krakowie.
+Cześć, jestem wertos97. Ten kalkulator powstał z ciekawości, jak w praktyce może wyglądać taryfa odległościowa w Krakowie.
 
-## 🧭 O projekcie
+## O projekcie
 
 Dane przystanków i linii pochodzą z rozkładów GTFS publikowanych przez ZTP. Cenę obliczam w linii prostej A→B, zgodnie z pierwszym etapem oficjalnej taryfy.
 
-## 🔗 Linki
+## Linki
 
 - Kod źródłowy: [github.com/wertos97/ZaIlePrzejade](https://github.com/wertos97/ZaIlePrzejade)
 - Mapa: [Leaflet](https://leafletjs.com/) i [OpenStreetMap](https://www.openstreetmap.org/); kafelki udostępnia nasz serwer.

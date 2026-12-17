@@ -1,8 +1,8 @@
-# 🔒 Prywatność
+# Prywatność
 
 Nie prowadzimy kont użytkowników, nie wyświetlamy reklam i nie korzystamy z zewnętrznych narzędzi analitycznych.
 
-## 🛡️ Najważniejsze
+## Najważniejsze
 
 - Stronę udostępnia Cloudflare jako CDN oraz tunel do serwera. Cloudflare widzi techniczne dane połączenia i może ustawić niezbędne ciasteczka bezpieczeństwa.
 - Nie przechowujemy surowych adresów IP. W statystykach i limitach wykorzystujemy solony skrót, którego nie można przypisać do konkretnej osoby.

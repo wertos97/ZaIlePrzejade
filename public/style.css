@@ -2168,3 +2168,24 @@ button {
     }
 }
 
+/* Start notice + links to indexable content pages */
+.price-start {
+    font-size: 0.82em;
+    margin-top: 8px;
+    padding: 6px 8px;
+    background: #eef6fb;
+    border-radius: 4px;
+    color: #1a5276;
+}
+.price-start a { color: #2874a6; }
+.site-links {
+    margin-top: 10px;
+    padding-top: 8px;
+    border-top: 1px solid #e0e0e0;
+    display: flex;
+    flex-wrap: wrap;
+    gap: 4px 12px;
+    font-size: 0.8em;
+}
+.site-links a { color: #2874a6; text-decoration: none; }
+.site-links a:hover { text-decoration: underline; }

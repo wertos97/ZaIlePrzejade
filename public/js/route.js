@@ -8,18 +8,45 @@ const ROUTE_COLORS = [
 
 // escapeHtml / createElementFromHtml are shared with app.js (loaded first).
 
+// One in-flight /api/find-route request at a time. A new search (or
+// clearing the route) aborts the previous one, and a response is applied
+// only when it belongs to the latest request — a slow pair must never
+// overwrite a newer selection.
+var routeFetchController = null;
+var routeRequestSeq = 0;
+
+function resetRouteLoading() {
+    var loadingEl = document.getElementById('loading-indicator');
+    if (loadingEl) {
+        loadingEl.classList.add('hidden');
+        var loadingText = loadingEl.querySelector('.loading-text');
+        if (loadingText) loadingText.textContent = 'Szukam trasy...';
+    }
+    var loadingOverlay = document.getElementById('loading-overlay');
+    if (loadingOverlay) loadingOverlay.classList.remove('show');
+}
+
+function cancelRouteFetch() {
+    routeRequestSeq++;
+    if (routeFetchController) {
+        routeFetchController.abort();
+        routeFetchController = null;
+    }
+    resetRouteLoading();
+}
+
 function delay(ms) {
     return new Promise(function(resolve) { setTimeout(resolve, ms); });
 }
 
-async function fetchWithRetry(url, maxRetries, updateText) {
+async function fetchWithRetry(url, maxRetries, updateText, signal) {
     // Retries on 429/503 (rate limit / peak shedding). The delays give the
     // search queue time to drain — a retry usually lands on a freshly
     // cached result instead of re-joining the queue.
     var delays = [0, 4000, 10000];
     for (var attempt = 1; attempt <= maxRetries; attempt++) {
         try {
-            var response = await fetch(url);
+            var response = await fetch(url, signal ? { signal: signal } : undefined);
             if ((response.status === 429 || response.status === 503) && attempt < maxRetries) {
                 // Maintenance 503s are not transient — never retry those.
                 if (response.status === 503) {
@@ -34,6 +61,7 @@ async function fetchWithRetry(url, maxRetries, updateText) {
             }
             return response;
         } catch (error) {
+            if (error && error.name === 'AbortError') throw error;
             if (attempt < maxRetries) {
                 if (updateText) updateText('Ponawiam wyszukiwanie... (' + attempt + '/' + maxRetries + ')');
                 await delay(delays[attempt]);
@@ -72,9 +100,15 @@ async function findRoute() {
 
     const routeKey = `${state.fromStop.id}_${state.toStop.id}`;
     state.currentRouteKey = routeKey;
+    const requestSeq = ++routeRequestSeq;
+    if (routeFetchController) {
+        routeFetchController.abort();
+        routeFetchController = null;
+    }
 
     // Check if we have cached results for this route
     if (state.routeCache[routeKey]) {
+        resetRouteLoading();
         const cached = state.routeCache[routeKey];
         const result = cached[state.routeMode];
         if (result) {
@@ -107,13 +141,17 @@ async function findRoute() {
         if (loadingText) loadingText.textContent = text;
     }
 
+    var controller = null;
     try {
         const fromId = state.fromStop.id;
         const toId = state.toStop.id;
 
         const url = `/api/find-route?from=${fromId}&to=${toId}`;
-        const response = await fetchWithRetry(url, 3, updateLoadingText);
+        controller = new AbortController();
+        routeFetchController = controller;
+        const response = await fetchWithRetry(url, 3, updateLoadingText, controller.signal);
         const result = await response.json();
+        if (requestSeq !== routeRequestSeq) return;
 
         if (result.error) {
             if (result.maintenance) {
@@ -172,13 +210,16 @@ async function findRoute() {
             pollMaintenance();
         }
     } catch (error) {
+        if (error && error.name === 'AbortError') return;
+        if (requestSeq !== routeRequestSeq) return;
         console.error('Route finding error:', error);
         showToast('Serwer chwilowo niedostępny. Spróbuj ponownie za chwilę.', 5000, 'error');
     } finally {
         clearTimeout(longSearchTimer);
-        loadingEl.classList.add('hidden');
-        if (isMobile && loadingOverlay) loadingOverlay.classList.remove('show');
-        if (loadingText) loadingText.textContent = 'Szukam trasy...';
+        if (routeFetchController === controller) routeFetchController = null;
+        if (requestSeq === routeRequestSeq) {
+            resetRouteLoading();
+        }
     }
 }
 

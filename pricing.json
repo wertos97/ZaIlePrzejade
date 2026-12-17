@@ -9,9 +9,9 @@
     "max_cost_reduced": 4.50,
     "max_daily_cost_regular": 20.00,
     "max_daily_cost_reduced": 10.00,
-    "_source": "ZTP Kraków, komunikat 23.07.2026; Zarządzenie nr 425/2026 Prezydenta Miasta Krakowa",
-    "_source_url": "https://ztp.krakow.pl/wszystkie-aktualnosci/kmk/ogloszenie-przetargu-na-wprowadzenie-odleglosciowej-taryfy-biletowej.html",
-    "_valid_from": "2027-01-04",
+    "_source": "Uchwała RMK z 17.12.2025 (bilety odcinkowe) + komunikat Miasta Krakowa z 17.12.2026",
+    "_source_url": "https://krakow.pl/aktualnosci/350416,1912,komunikat,zmiany_w_kmk_w_2027_roku___tansze_bilety_i_nowa_taryfa.html",
+    "_valid_from": "2027-04-01",
     "_distance_rule": "straight_line_per_ride",
     "_transfer_rule": "each_vehicle_separate_initial",
     "_note": "Oficjalne przedziały kilometrowe są liczone w linii prostej między początkowym i końcowym punktem podróży (A→B). W pierwszym etapie każdy pojazd to osobny, płatny przejazd, więc A→B liczymy dla każdego przejazdu osobno. Dystans wzdłuż trasy GTFS jest pokazywany tylko informacyjnie."

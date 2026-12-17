@@ -11,9 +11,13 @@ python -m unittest discover -s tests -v
 ```
 
 Wymagania:
-- Python 3.8+ (tylko biblioteka standardowa).
+- Python 3.10+ (tylko biblioteka standardowa).
 - Katalog `processed/` z wygenerowanymi danymi GTFS (`python process_gtfs.py`). Testy
   integracyjne ładują rzeczywiste przystanki, trasy i krawędzie grafu.
+
+Stan: **161 testów**. Na Windows działa bez dodatkowych shimów (`resource` ma
+fallback w `pathfinding.py`); jeden test socketu keep-alive jest tam pomijany
+(Windows zwraca `ConnectionAbortedError` przy zamykaniu gniazda z nieprzeczytanym ciałem).
 
 ## Struktura
 

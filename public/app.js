@@ -394,7 +394,7 @@ function serverPanelSections() {
                       return { text: `${n} tras · ${mb} MB`,
                                color: n > 0 ? '#27ae60' : '#f39c12' };
                   },
-                  tooltip: 'Trasy zapisane trwale w bazie sqlite — '
+                  tooltip: 'Trasy zapisane trwale w bazie sqlite. '
                       + 'przetrwają restart serwera i wymiatanie z pamięci. '
                       + 'Czyszczą się tylko przy zmianie danych GTFS.' },
                 { label: 'W pamięci',
@@ -406,14 +406,14 @@ function serverPanelSections() {
                       return { text: `${entries} tras · ${(bytes / 1048576).toFixed(1)} MB`,
                                color: statColor(bytes / maxBytes, 0.6, 0.9) };
                   },
-                  tooltip: 'Gorący zestaw w RAM — odczyt natychmiastowy. '
+                  tooltip: 'Gorący zestaw w RAM. Odczyt natychmiastowy. '
                       + 'Wyrzucone stamtąd trasy nie giną: czekają w bazie '
                       + 'na dysku.' },
                 { label: 'Wyliczone',
                   get: st => ({ text: `${st.routes_computed || 0}`,
                                 color: st.routes_computed > 0 ? '#f39c12' : '#27ae60' }),
                   tooltip: 'Nowe wyliczenia od restartu (poza cache). '
-                      + 'Każde od razu zapisuje się trwale w bazie — '
+                      + 'Każde od razu zapisuje się trwale w bazie. '
                       + 'przy tym ruchu rzadkość jest normalna.' },
             ],
         },
@@ -444,7 +444,7 @@ function serverPanelSections() {
                                color: pct > 0.2 ? '#f39c12' : '#27ae60' };
                   },
                   tooltip: 'Żądania odrzucone od razu w szczycie (pełna '
-                      + 'kolejka) — przeglądarka ponawia je automatycznie '
+                      + 'kolejka). Przeglądarka ponawia je automatycznie '
                       + 'po kilku sekundach.' },
             ],
         },
@@ -464,7 +464,7 @@ function serverPanelSections() {
                       + 'zestaw algorytmu).' },
                 { label: 'Sweeps linii',
                   get: st => `${st.sweep_lru || 0} / 2000`,
-                  tooltip: 'Zbuforowane przejazdy po liniach — współdzielone '
+                  tooltip: 'Zbuforowane przejazdy po liniach. Współdzielone '
                       + 'przez oba tryby wyszukiwania i kolejne zapytania.' },
                 { label: 'Wyszukiwań',
                   get: st => {
@@ -718,6 +718,8 @@ function setupEventListeners() {
 }
 
 function clearRoute() {
+    if (typeof cancelRouteFetch === 'function') cancelRouteFetch();
+    state.currentRouteKey = null;
     state.fromStop = null;
     state.toStop = null;
     state.hasRoute = false;

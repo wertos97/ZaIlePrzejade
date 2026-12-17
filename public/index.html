@@ -3,8 +3,8 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
-    <title>Za Ile Przejadę? - Kalkulator planowanej taryfy odległościowej w Krakowie (2027)</title>
-    <meta name="description" content="Kalkulator planowanej, opcjonalnej taryfy odległościowej w Krakowie (2027). Sprawdź szacunkowy koszt przejazdu tramwajem lub autobusem według cennika ZTP. Cena liczona w linii prostej A→B między przystankami, zgodnie z oficjalną zasadą taryfy.">
+    <title>Za Ile Przejadę? - Kalkulator taryfy odległościowej w Krakowie (start 1 kwietnia 2027)</title>
+    <meta name="description" content="Kalkulator opcjonalnej taryfy odległościowej w Krakowie (planowany start 1 kwietnia 2027). Sprawdź szacunkowy koszt przejazdu tramwajem lub autobusem według cennika ZTP. Cena liczona w linii prostej A→B między przystankami.">
     <meta name="theme-color" content="#1a5276">
     <!-- iOS PWA support -->
     <meta name="apple-mobile-web-app-capable" content="yes">
@@ -13,23 +13,23 @@
     <link rel="apple-touch-icon" href="/favicon.svg">
     <link rel="canonical" href="https://zaileprzeja.de/">
     <!-- Open Graph -->
-    <meta property="og:title" content="Za Ile Przejadę? - Kalkulator planowanej taryfy odległościowej w Krakowie (2027)">
-    <meta property="og:description" content="Kalkulator planowanej taryfy odległościowej w Krakowie (2027). Szacunkowy koszt przejazdu, cennik ZTP, dystans A→B w linii prostej.">
+    <meta property="og:title" content="Za Ile Przejadę? - Kalkulator taryfy odległościowej w Krakowie (start 1 kwietnia 2027)">
+    <meta property="og:description" content="Kalkulator taryfy odległościowej w Krakowie (start 1 kwietnia 2027). Szacunkowy koszt przejazdu, cennik ZTP, dystans A→B w linii prostej.">
     <meta property="og:type" content="website">
     <meta property="og:url" content="https://zaileprzeja.de/">
     <meta property="og:image" content="https://zaileprzeja.de/og-image.png?v=__VERSION__">
     <meta property="og:image:type" content="image/png">
     <meta property="og:image:width" content="1200">
     <meta property="og:image:height" content="630">
-    <meta property="og:image:alt" content="Za Ile Przejadę? Taryfa odległościowa — przykładowa trasa i cena normalna 19,50 zł">
+    <meta property="og:image:alt" content="Za Ile Przejadę? Taryfa odległościowa: przykładowa trasa i cena normalna 19,50 zł">
     <meta property="og:site_name" content="Za Ile Przejadę?">
     <meta property="og:locale" content="pl_PL">
     <!-- Twitter Card -->
     <meta name="twitter:card" content="summary_large_image">
-    <meta name="twitter:title" content="Za Ile Przejadę? - Kalkulator planowanej taryfy odległościowej w Krakowie (2027)">
-    <meta name="twitter:description" content="Kalkulator planowanej taryfy odległościowej w Krakowie (2027). Szacunkowy koszt przejazdu, cennik ZTP, dystans A→B w linii prostej.">
+    <meta name="twitter:title" content="Za Ile Przejadę? - Kalkulator taryfy odległościowej w Krakowie (start 1 kwietnia 2027)">
+    <meta name="twitter:description" content="Kalkulator taryfy odległościowej w Krakowie (start 1 kwietnia 2027). Szacunkowy koszt przejazdu, cennik ZTP, dystans A→B w linii prostej.">
     <meta name="twitter:image" content="https://zaileprzeja.de/og-image.png?v=__VERSION__">
-    <meta name="twitter:image:alt" content="Za Ile Przejadę? Taryfa odległościowa — przykładowa trasa i cena normalna 19,50 zł">
+    <meta name="twitter:image:alt" content="Za Ile Przejadę? Taryfa odległościowa: przykładowa trasa i cena normalna 19,50 zł">
     <!-- Favicon -->
     <link rel="icon" type="image/svg+xml" href="/favicon.svg">
     <!-- Leaflet CSS (local) -->
@@ -43,8 +43,8 @@
         "@type": "WebApplication",
         "name": "Za Ile Przejadę?",
         "url": "https://zaileprzeja.de/",
-        "description": "Kalkulator planowanej, opcjonalnej taryfy odległościowej w Krakowie (2027). Szacunkowy koszt przejazdu według cennika ZTP; dystans liczony w linii prostej, zgodnie z oficjalną zasadą taryfy.",
-        "dateModified": "2026-11-19",
+        "description": "Kalkulator opcjonalnej taryfy odległościowej w Krakowie (planowany start 1 kwietnia 2027). Szacunkowy koszt przejazdu według cennika ZTP; dystans liczony w linii prostej, zgodnie z oficjalną zasadą taryfy.",
+        "dateModified": "2026-12-17",
         "applicationCategory": "TravelApplication",
         "operatingSystem": "Any",
         "inLanguage": "pl",
@@ -68,7 +68,7 @@
                 <img src="/logo.svg" alt="Logo" class="header-logo">
                 <div>
                     <h1>Za Ile Przejadę?</h1>
-                    <p class="subtitle">Kalkulator planowanej taryfy odległościowej, Kraków 2027</p>
+                    <p class="subtitle">Kalkulator taryfy odległościowej, Kraków 2027</p>
                 </div>
             </div>
         </div>
@@ -136,9 +136,16 @@
                     <span>Limit 24-godzinny</span>
                     <span id="price-daily">20,00 zł / 10,00 zł</span>
                 </div>
+                <div class="price-start">Planowany start taryfy: <strong>1 kwietnia 2027 r.</strong> <a href="/o-taryfie">zasady i zmiany</a></div>
                 <div class="price-note">
                     Pierwszy etap: każdy pojazd to osobny bilet. Dystans A→B w linii prostej, zgodnie z oficjalną taryfą. Przesiadki mają być łączone później.
                 </div>
+                <nav class="site-links" aria-label="Informacje i strony">
+                    <a href="/o-taryfie">O taryfie</a>
+                    <a href="/faq">FAQ</a>
+                    <a href="/prywatnosc">Prywatność</a>
+                    <a href="/autor">Autor</a>
+                </nav>
             </div>
         </div>
 

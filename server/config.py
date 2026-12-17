@@ -74,9 +74,6 @@ FIND_CACHE_MAX_BYTES = int(os.environ.get('FIND_CACHE_MAX_BYTES', 20 * 1024 * 10
 ROUTE_CACHE_MAX_ENTRIES = 5000
 ROUTE_CACHE_MAX_BYTES = int(os.environ.get('ROUTE_CACHE_MAX_BYTES', 25 * 1024 * 1024))
 
-# Platform pairing limits
-MAX_PLATFORMS_TO_TRY_PER_GROUP = 2
-
 # Transfer time (5 minutes in seconds)
 TRANSFER_TIME_SECONDS = 300
 
@@ -228,4 +225,4 @@ PRICING_PATH = os.path.join(BASE_DIR, 'pricing.json')
 # ============================================================
 # Application Version
 # ============================================================
-APP_VERSION = "2.5.0"
+APP_VERSION = "2.6.0"

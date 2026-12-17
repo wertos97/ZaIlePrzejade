@@ -19,7 +19,10 @@ import json
 import logging
 import math
 import os
-import resource
+try:
+    import resource
+except ImportError:  # Windows dev machines: no resource module
+    resource = None
 import threading
 import time
 
@@ -31,7 +34,6 @@ from .config import (
     CONVENIENT_BOARDING_PENALTY_ZL as _BOARDING_PENALTY,
     CONVENIENT_SEARCH_MAX_SECONDS,
     FIND_CACHE_MAX_BYTES as _FIND_CACHE_MAX_BYTES,
-    MAX_PLATFORMS_TO_TRY_PER_GROUP as _MAX_PLATFORMS_TO_TRY,
     MEMORY_LIMIT_MB as _MEMORY_LIMIT_MB,
     ROUTE_CACHE_MAX_ENTRIES as _ROUTE_CACHE_MAX,
     ROUTE_CACHE_MAX_BYTES as _ROUTE_CACHE_MAX_BYTES,
@@ -378,7 +380,10 @@ def find_shortest_path_multi(start_ids, end_ids):
                     pages = int(f.read().split()[1])  # [1] = RSS, not [0] = VSZ
                 mem_mb = pages * 4 // 1024  # pages * 4 KB / 1024 = MB
             except Exception:
-                mem_mb = resource.getrusage(resource.RUSAGE_SELF).ru_maxrss // 1024
+                if resource is not None:
+                    mem_mb = resource.getrusage(resource.RUSAGE_SELF).ru_maxrss // 1024
+                else:
+                    mem_mb = 0
             if mem_mb > _MEMORY_LIMIT_MB:
                 return None, "Serwer jest przeciążony. Spróbuj krótszą trasę."
 
@@ -1277,7 +1282,10 @@ def _find_exact_fare_route_capped(start_ids, end_ids, upper_bound,
                     pages = int(f.read().split()[1])  # [1] = RSS, not [0]
                 mem_mb = pages * 4 // 1024
             except Exception:
-                mem_mb = resource.getrusage(resource.RUSAGE_SELF).ru_maxrss // 1024
+                if resource is not None:
+                    mem_mb = resource.getrusage(resource.RUSAGE_SELF).ru_maxrss // 1024
+                else:
+                    mem_mb = 0
             if mem_mb > _MEMORY_LIMIT_MB:
                 return None, "Serwer jest przeciążony. Spróbuj ponownie za chwilę."
         if iterations >= _ASTAR_MAX_ITERATIONS:
@@ -1758,8 +1766,10 @@ _CACHE_DIR = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file
 #  min-ride fallback for 5+-ride pairs;
 #  v9: single transfer entry after multi-hop walks, exact billed total;
 #  v10: hypothetical Interpretation B removed; result carries only the
-#  official per-ride model (total_billed_distance = sum of ride A→B legs)).
-_CACHE_ALGO_VERSION = 'v10'
+#  official per-ride model (total_billed_distance = sum of ride A→B legs);
+#  v11: all group platforms considered (no 2-platform truncation that
+#  skipped separate walk components / whole lines at some stops)).
+_CACHE_ALGO_VERSION = 'v11'
 
 _sqlite_conn = None
 _SQLITE_LOCK = threading.Lock()
@@ -1981,8 +1991,11 @@ def _compute_route_internal(cache_key, from_group_id, to_group_id):
         }, None)
         return (result, result)
 
-    from_platforms = from_group['platforms'][:_MAX_PLATFORMS_TO_TRY]
-    to_platforms = to_group['platforms'][:_MAX_PLATFORMS_TO_TRY]
+    # All platforms of the group (not just the first two): a name group
+    # can have platforms in separate walk components (>200 m apart), and
+    # truncating the list dropped whole lines from the search.
+    from_platforms = from_group['platforms']
+    to_platforms = to_group['platforms']
     from_ids = [p['id'] for p in from_platforms]
     to_ids = [p['id'] for p in to_platforms]
 
@@ -2300,8 +2313,8 @@ def get_short_route(from_group_id, to_group_id):
     to_group = stops_grouped.get(to_group_id)
     if not from_group or not to_group:
         return None, "Przystanek nie został znaleziony"
-    from_ids = [p['id'] for p in from_group['platforms'][:_MAX_PLATFORMS_TO_TRY]]
-    to_ids = [p['id'] for p in to_group['platforms'][:_MAX_PLATFORMS_TO_TRY]]
+    from_ids = [p['id'] for p in from_group['platforms']]
+    to_ids = [p['id'] for p in to_group['platforms']]
     if not from_ids or not to_ids:
         return None, "Brak peronów dla przystanku"
     return find_shortest_path_multi(from_ids, to_ids)
